@@ -1,0 +1,23 @@
+{
+  "version": "1.0.3",
+  "locales": {
+    "zh-Hans": {
+      "description": "同一 Wi-Fi 下，手机与电脑免装客户端双向互传。全新极简图标界面，无需数据线与第三方云盘。\n\n核心功能\n• 扫码 / 网页即连：打开内置服务展示局域网地址、6 位访问码与二维码，电脑任意浏览器输入或扫码即连。\n• 一键复制与智能端口：支持一键复制网址与访问码；默认 8080 端口，若遇冲突可自动或手动顺延切换（8081、8082…），传完文件不断连。\n• 极简图标化发送：三宫格直观选择「文件 / 媒体 / 音乐」，支持多选、拖拽及发送前编辑排序。\n• 音乐直通曲库：收到音频文件或音乐包后，可在传输列表一键分享导入「爱乐之城」。\n• 本地高速直传：全程局域网端内直传，文件不经过外部服务器，按日期自动归档至手机「文件」目录。",
+      "keywords": "无线传输,局域网传文件,免数据线,网页传文件,二维码互传,批量发送,浏览器传输,本地直传,音乐传输,照片互传",
+      "promotionalText": "全新极简图标界面上线：支持二维码扫码连接、8080+ 智能切换端口、音乐一键导入播放器，电脑浏览器打开即传。",
+      "whatsNew": "• 全新图标化极简界面：大幅精简文字，采用雷达连接卡片与三宫格「文件 / 媒体 / 音乐」快捷入口，Pad 端适配左右双栏视图。\n• 扫码与一键复制：新增局域网二维码及一键复制网址/访问码，连接更省心。\n• 智能端口切换与稳连修复：新增一键换端口（8080→8081…）与冲突自动顺延，并修复传输途中或弹窗返回导致意外换端口的问题。\n• 音频直通音乐播放器：接收音频文件支持直接分享导入「爱乐之城」。\n• 电脑端网页重构：同步升级圆角图标界面、大字距访问码框与虚线拖拽区，支持回车快捷连接。"
+    },
+    "zh-Hant": {
+      "description": "同一 Wi-Fi 下，手機與電腦免安裝用戶端雙向互傳。全新極簡圖示介面，無需傳輸線與第三方雲端空間。\n\n核心功能\n• 掃碼 / 網頁即連：顯示區網位址、6 位存取碼與 QR 碼，電腦任意瀏覽器輸入或掃碼即可連線。\n• 一鍵複製與智慧連接埠：支援一鍵複製網址與存取碼；預設 8080 連接埠，衝突時可自動或手動切換（8081、8082…），傳輸完成穩定不斷線。\n• 圖示化三格傳送：直覺點選「檔案 / 媒體 / 音樂」，支援多選、拖放及傳送前編輯刪除。\n• 音訊一鍵匯入曲庫：收到音訊檔案或音樂包後，可直接分享匯入「愛樂之城」。\n• 本機區網直傳：檔案全程於區網裝置間直傳，不經外部伺服器，依日期自動分類儲存至「檔案」。",
+      "keywords": "無線傳輸,區網傳檔,免傳輸線,網頁傳檔,掃碼互傳,批次傳送,瀏覽器傳輸,本機直傳,音樂傳檔,照片互傳",
+      "promotionalText": "全新極簡圖示介面登場：支援掃碼開啟、8080+ 智慧切換連接埠、音訊直通播放器，電腦瀏覽器打開即傳。",
+      "whatsNew": "• 全新圖示化極簡介面：精簡繁瑣說明文字，新增雷達連線卡片與「檔案 / 媒體 / 音樂」三格快捷入口，平板支援左右雙欄布局。\n• 掃碼與一鍵複製：內建區網 QR 碼及一鍵複製網址與 6 位存取碼。\n• 智慧切換連接埠與連線穩定修復：新增一鍵換連接埠（8080→8081…）與衝突順延，修正傳輸或關閉彈窗時誤重啟換連接埠的問題。\n• 音訊直通音樂播放器：接收音訊檔可直接分享匯入「愛樂之城」。\n• 電腦端網頁翻新：升級圓角圖示側欄、大字距存取碼框與虛線拖放區，支援 Enter 快速連線。"
+    },
+    "en-US": {
+      "description": "Fast two-way file transfer between your phone, tablet, and any computer browser over local Wi-Fi—no cables, no cloud uploads, no extra desktop software.\n\nHighlights\n• Instant Browser Link & QR Code: Displays your local URL, 6-digit PIN, and scannable QR code with 1-tap copy.\n• Smart Port Switching: Uses port 8080 by default with automatic conflict fallback and 1-tap port switching (8081, 8082…) while staying rock-solid during active sessions.\n• Icon-First 3-Tile Picker: Jump straight into Files, Media, or Music with multi-select, queue editing, and live per-file progress.\n• 1-Tap Audio Import: Send received songs directly into your music player.\n• Clean Tablet & Web Layout: Adaptive two-column tablet workspace plus a refreshed browser UI with drag-and-drop folders.",
+      "keywords": "wifi transfer,browser,LAN,wireless,QR code,file sharing,local,music transfer,no cable,drag drop",
+      "promotionalText": "New icon-first minimal UI with scannable QR connect, 8080+ smart port switching, 2-column tablet view, and 1-tap music import.",
+      "whatsNew": "• Icon-First Redesign: Replaced dense prose with clean radar connection cards, icon mode tabs, a 3-tile Files/Media/Music picker, and a two-column tablet workspace.\n• QR Code & 1-Tap Copy: Copy your URL or 6-digit PIN in one tap, or open a scannable QR card.\n• Smart Port Switching & Stability Fix: Switch ports on demand (8080→8081…) with automatic fallback on real conflicts, and stay locked to your active port after sheets and completed transfers.\n• Direct Audio Handoff: Share received tracks directly into AiYue Music.\n• Refreshed Computer Web UI: Modern rounded controls, large PIN entry, Enter-to-connect, and clearer drag-and-drop zone."
+    }
+  }
+}

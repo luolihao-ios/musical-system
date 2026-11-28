@@ -1,0 +1,290 @@
+[
+  {
+    "locale": "zh-Hans",
+    "file": "zh-Hans/iphone-medium/01-filesend-20261128-connect.png",
+    "width": 1206,
+    "height": 2622,
+    "title": "扫码开网页，一点即连",
+    "sha256": "fdc3a255d8acd330b6089d7715c90577be2110822c7b14caa1e4ffa8cca42362"
+  },
+  {
+    "locale": "zh-Hans",
+    "file": "zh-Hans/iphone-medium/02-filesend-20261128-receive.png",
+    "width": 1206,
+    "height": 2622,
+    "title": "多文件直传，一键入曲库",
+    "sha256": "bd5c2d8c20318529ab2f70fdf1f6705e3726de6a9a44b72457e1261cec92a69b"
+  },
+  {
+    "locale": "zh-Hans",
+    "file": "zh-Hans/iphone-medium/03-filesend-20261128-send.png",
+    "width": 1206,
+    "height": 2622,
+    "title": "三宫格直选，极速发电脑",
+    "sha256": "3c0e9cd6f5173ea7c2bed812ebaded2930e3def27575ff844ab17535be01d636"
+  },
+  {
+    "locale": "zh-Hans",
+    "file": "zh-Hans/iphone-medium/04-filesend-20261128-web.png",
+    "width": 1206,
+    "height": 2622,
+    "title": "电脑免装端，拖入就传",
+    "sha256": "f4ec49dc0d0f7fc7f7621975f3fee38bcd5be651b3e8143a617105fd74223d32"
+  },
+  {
+    "locale": "zh-Hans",
+    "file": "zh-Hans/iphone-duo/01-filesend-20261128-connect.png",
+    "width": 1398,
+    "height": 2034,
+    "title": "扫码开网页，一点即连",
+    "sha256": "ae6dc3d254f2517b146c4b177e15432067ff18480abe9b4c583ba2881b1792d4"
+  },
+  {
+    "locale": "zh-Hans",
+    "file": "zh-Hans/iphone-duo/02-filesend-20261128-receive.png",
+    "width": 1398,
+    "height": 2034,
+    "title": "多文件直传，一键入曲库",
+    "sha256": "61991fa338a124f38bcfff08fceaf349016a28f25d084e841eb70c2c12692be3"
+  },
+  {
+    "locale": "zh-Hans",
+    "file": "zh-Hans/iphone-duo/03-filesend-20261128-send.png",
+    "width": 1398,
+    "height": 2034,
+    "title": "三宫格直选，极速发电脑",
+    "sha256": "3d644986f0dd1fc1ffe480d372f19e502331b687161f9150fd24cc41ee4b67a7"
+  },
+  {
+    "locale": "zh-Hans",
+    "file": "zh-Hans/iphone-duo/04-filesend-20261128-web.png",
+    "width": 1398,
+    "height": 2034,
+    "title": "电脑免装端，拖入就传",
+    "sha256": "094956c64a632b7ddbeb04872b0bcd60d69a64947135e83a05a4fb3aff98f7fb"
+  },
+  {
+    "locale": "zh-Hans",
+    "file": "zh-Hans/ipad-13/01-filesend-20261128-connect.png",
+    "width": 2064,
+    "height": 2752,
+    "title": "扫码开网页，一点即连",
+    "sha256": "800b24ea98639ad4c17f6d9904fee8a1905c42456adcdea2498c04b9d9270c02"
+  },
+  {
+    "locale": "zh-Hans",
+    "file": "zh-Hans/ipad-13/02-filesend-20261128-receive.png",
+    "width": 2064,
+    "height": 2752,
+    "title": "多文件直传，一键入曲库",
+    "sha256": "ac415eb5fcec2756e24b41596cfdae2fe416c02a913fc57dc31196d5c7ec43fc"
+  },
+  {
+    "locale": "zh-Hans",
+    "file": "zh-Hans/ipad-13/03-filesend-20261128-send.png",
+    "width": 2064,
+    "height": 2752,
+    "title": "三宫格直选，极速发电脑",
+    "sha256": "2db1b355fcdc3f05b5a3bf603dfa29787e2110359065d0375c7cd3bfbacc3111"
+  },
+  {
+    "locale": "zh-Hans",
+    "file": "zh-Hans/ipad-13/04-filesend-20261128-web.png",
+    "width": 2064,
+    "height": 2752,
+    "title": "电脑免装端，拖入就传",
+    "sha256": "98ba47e00e8f239e3591268809cf47270916b36cb9f7561dd81d590144b8bc3a"
+  },
+  {
+    "locale": "zh-Hant",
+    "file": "zh-Hant/iphone-medium/01-filesend-20261128-connect.png",
+    "width": 1206,
+    "height": 2622,
+    "title": "掃碼開網頁，一點即連",
+    "sha256": "63c55a829e9e096cca60dba92a10d3c79bc945c8ab230f19ae1e98d4403e29f9"
+  },
+  {
+    "locale": "zh-Hant",
+    "file": "zh-Hant/iphone-medium/02-filesend-20261128-receive.png",
+    "width": 1206,
+    "height": 2622,
+    "title": "多檔高速傳，一鍵入樂庫",
+    "sha256": "65de88e2999f96ef16a303e49bb73397e6c9c6a4e7a948597664a3c413275fad"
+  },
+  {
+    "locale": "zh-Hant",
+    "file": "zh-Hant/iphone-medium/03-filesend-20261128-send.png",
+    "width": 1206,
+    "height": 2622,
+    "title": "三格直覺選，秒傳給電腦",
+    "sha256": "8a6b652beb2198f6c9defb970b1ef9f750e72c20a8d2a001013c327cd084a104"
+  },
+  {
+    "locale": "zh-Hant",
+    "file": "zh-Hant/iphone-medium/04-filesend-20261128-web.png",
+    "width": 1206,
+    "height": 2622,
+    "title": "電腦免安裝，拖入即傳",
+    "sha256": "742266040ec3e3e2afa9f6e16fd27b863b94e77c8eca1e2480701274e5af05a6"
+  },
+  {
+    "locale": "zh-Hant",
+    "file": "zh-Hant/iphone-duo/01-filesend-20261128-connect.png",
+    "width": 1398,
+    "height": 2034,
+    "title": "掃碼開網頁，一點即連",
+    "sha256": "b492aa9620cc23891e9a34924cdb3d5fd6647954b89577db8cfc0e27d7b52414"
+  },
+  {
+    "locale": "zh-Hant",
+    "file": "zh-Hant/iphone-duo/02-filesend-20261128-receive.png",
+    "width": 1398,
+    "height": 2034,
+    "title": "多檔高速傳，一鍵入樂庫",
+    "sha256": "7390a06224fb8aa351c79647ce36ceba0d1be595fd00e23f4b706b2f1c22ce00"
+  },
+  {
+    "locale": "zh-Hant",
+    "file": "zh-Hant/iphone-duo/03-filesend-20261128-send.png",
+    "width": 1398,
+    "height": 2034,
+    "title": "三格直覺選，秒傳給電腦",
+    "sha256": "f044805920230a53ae679eb76881819bb30e7c8af1b85a032a0acee8dbc00efc"
+  },
+  {
+    "locale": "zh-Hant",
+    "file": "zh-Hant/iphone-duo/04-filesend-20261128-web.png",
+    "width": 1398,
+    "height": 2034,
+    "title": "電腦免安裝，拖入即傳",
+    "sha256": "cbec2af8946be0ce2a2681047c957c4bb9b8e956015bb94d2dbb36424fb358de"
+  },
+  {
+    "locale": "zh-Hant",
+    "file": "zh-Hant/ipad-13/01-filesend-20261128-connect.png",
+    "width": 2064,
+    "height": 2752,
+    "title": "掃碼開網頁，一點即連",
+    "sha256": "5d20e50f5301fd1bf74e8bfd4d404338ff2d76e4f3260b4838a014d67ad912e9"
+  },
+  {
+    "locale": "zh-Hant",
+    "file": "zh-Hant/ipad-13/02-filesend-20261128-receive.png",
+    "width": 2064,
+    "height": 2752,
+    "title": "多檔高速傳，一鍵入樂庫",
+    "sha256": "8ef857e8717ce0e6a474969ea57b8abf442e15b6b9e739c846286a5c185f1474"
+  },
+  {
+    "locale": "zh-Hant",
+    "file": "zh-Hant/ipad-13/03-filesend-20261128-send.png",
+    "width": 2064,
+    "height": 2752,
+    "title": "三格直覺選，秒傳給電腦",
+    "sha256": "a103e21178a382aa3f1dff137c3aa70885b223e3f6f16befd429762900b7c0d0"
+  },
+  {
+    "locale": "zh-Hant",
+    "file": "zh-Hant/ipad-13/04-filesend-20261128-web.png",
+    "width": 2064,
+    "height": 2752,
+    "title": "電腦免安裝，拖入即傳",
+    "sha256": "974c32ceb11a1bd7a0cfcbdb8da6e8c35aabb98a3be32c14e4704e25be382fd7"
+  },
+  {
+    "locale": "en-US",
+    "file": "en-US/iphone-medium/01-filesend-20261128-connect.png",
+    "width": 1206,
+    "height": 2622,
+    "title": "Scan or Tap. Instant Link.",
+    "sha256": "6e8e6fac4c9b74325687067f27379a232b97b5785ea8520d97667507b50bc3b4"
+  },
+  {
+    "locale": "en-US",
+    "file": "en-US/iphone-medium/02-filesend-20261128-receive.png",
+    "width": 1206,
+    "height": 2622,
+    "title": "Batch Receive & Music Sync",
+    "sha256": "ba0c1235dc1663d13277d51779b4b5bafdc9fead659f4ef54e33006fc0782ed2"
+  },
+  {
+    "locale": "en-US",
+    "file": "en-US/iphone-medium/03-filesend-20261128-send.png",
+    "width": 1206,
+    "height": 2622,
+    "title": "Icon Grid. Zero Clutter.",
+    "sha256": "04ab6cadb9474cef776139328a9e8bd70784f1a4d2466125dbeb8e44340b6744"
+  },
+  {
+    "locale": "en-US",
+    "file": "en-US/iphone-medium/04-filesend-20261128-web.png",
+    "width": 1206,
+    "height": 2622,
+    "title": "Any Browser. No PC App.",
+    "sha256": "ec9c177260865b413a140a2830d163d6f982a3e779f63f9012d22a4ae415ac8f"
+  },
+  {
+    "locale": "en-US",
+    "file": "en-US/iphone-duo/01-filesend-20261128-connect.png",
+    "width": 1398,
+    "height": 2034,
+    "title": "Scan or Tap. Instant Link.",
+    "sha256": "d32d40426429e8b6888ae8359a8b9fafb841d1511fa71563b63466d94ab94084"
+  },
+  {
+    "locale": "en-US",
+    "file": "en-US/iphone-duo/02-filesend-20261128-receive.png",
+    "width": 1398,
+    "height": 2034,
+    "title": "Batch Receive & Music Sync",
+    "sha256": "2f04281e09150818dbe576f30691e7fb7ea9648ead43f08d7d96cf60789e1cb8"
+  },
+  {
+    "locale": "en-US",
+    "file": "en-US/iphone-duo/03-filesend-20261128-send.png",
+    "width": 1398,
+    "height": 2034,
+    "title": "Icon Grid. Zero Clutter.",
+    "sha256": "df8665701947bcb47b038371412f2f6725c2baa847c7743bf645bb0f794d8d9c"
+  },
+  {
+    "locale": "en-US",
+    "file": "en-US/iphone-duo/04-filesend-20261128-web.png",
+    "width": 1398,
+    "height": 2034,
+    "title": "Any Browser. No PC App.",
+    "sha256": "82bf1577b5fdd78e844ac04e2bb501ec8175f68e061e3831eed7fdc86ae3ee0a"
+  },
+  {
+    "locale": "en-US",
+    "file": "en-US/ipad-13/01-filesend-20261128-connect.png",
+    "width": 2064,
+    "height": 2752,
+    "title": "Scan or Tap. Instant Link.",
+    "sha256": "781070a9e89c18036006957105b5dac7003a352a953f0d720c5ac4c9f120475e"
+  },
+  {
+    "locale": "en-US",
+    "file": "en-US/ipad-13/02-filesend-20261128-receive.png",
+    "width": 2064,
+    "height": 2752,
+    "title": "Batch Receive & Music Sync",
+    "sha256": "58aa01332432fd13cca9dd80ed1ed472a73e198f3f124d6f97343554926d11dd"
+  },
+  {
+    "locale": "en-US",
+    "file": "en-US/ipad-13/03-filesend-20261128-send.png",
+    "width": 2064,
+    "height": 2752,
+    "title": "Icon Grid. Zero Clutter.",
+    "sha256": "9d5d4450bb15b5c13f46ea3e26c2d307981629d02abed40b8b577dbdcaffc399"
+  },
+  {
+    "locale": "en-US",
+    "file": "en-US/ipad-13/04-filesend-20261128-web.png",
+    "width": 2064,
+    "height": 2752,
+    "title": "Any Browser. No PC App.",
+    "sha256": "ed6b65f40a3b97752bec6c9ee4bf9dfce1a952e141f9b0d9c860d0c01e9c5dae"
+  }
+]
