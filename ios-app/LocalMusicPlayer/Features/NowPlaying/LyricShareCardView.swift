@@ -62,46 +62,7 @@ struct LyricShareCardView: View {
                             .tint(PlayerTheme.accent)
                     }
 
-                    VStack(alignment: .leading, spacing: 8) {
-                        HStack {
-                            Text("选择歌词（最多 4 句）").font(.subheadline.weight(.semibold))
-                            Spacer()
-                            Text("\(selectedOffsets.count)/4")
-                                .font(.caption.monospacedDigit())
-                                .foregroundStyle(.secondary)
-                        }
-                        ForEach(nonEmptyEntries, id: \.offset) { entry in
-                            let selected = selectedOffsets.contains(entry.offset)
-                            Button {
-                                if selected {
-                                    if selectedOffsets.count > 1 {
-                                        selectedOffsets.remove(entry.offset)
-                                    }
-                                } else if selectedOffsets.count < 4 {
-                                    selectedOffsets.insert(entry.offset)
-                                }
-                            } label: {
-                                HStack(spacing: 10) {
-                                    Image(systemName: selected ? "checkmark.circle.fill" : "circle")
-                                        .foregroundStyle(selected ? PlayerTheme.accent : .secondary)
-                                    VStack(alignment: .leading, spacing: 2) {
-                                        Text(entry.line.text)
-                                            .font(.subheadline)
-                                            .foregroundStyle(.primary)
-                                        if includeTranslation, let trans = entry.line.translation {
-                                            Text(trans)
-                                                .font(.caption)
-                                                .foregroundStyle(.secondary)
-                                        }
-                                    }
-                                    Spacer(minLength: 0)
-                                }
-                                .padding(10)
-                                .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-                            }
-                            .buttonStyle(.plain)
-                        }
-                    }
+                    lyricPickerSection
                 }
                 .padding(20)
             }
@@ -123,14 +84,66 @@ struct LyricShareCardView: View {
             .onAppear {
                 if selectedOffsets.isEmpty, !nonEmptyEntries.isEmpty {
                     let seed = initialIndex ?? nonEmptyEntries.first!.offset
-                    let candidates = nonEmptyEntries.filter { $0.offset >= seed }.prefix(2)
-                    selectedOffsets = Set((candidates.isEmpty ? nonEmptyEntries.prefix(2) : Array(candidates)).map(\.offset))
+                    let candidates = Array(nonEmptyEntries.filter { $0.offset >= seed }.prefix(2))
+                    let chosen = candidates.isEmpty ? Array(nonEmptyEntries.prefix(2)) : candidates
+                    selectedOffsets = Set(chosen.map(\.offset))
                 }
                 Task { await loadArtworkAndRender() }
             }
             .onChange(of: selectedOffsets) { _, _ in renderPoster() }
             .onChange(of: cardStyle) { _, _ in renderPoster() }
             .onChange(of: includeTranslation) { _, _ in renderPoster() }
+        }
+    }
+
+    private var lyricPickerSection: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Text("选择歌词（最多 4 句）").font(.subheadline.weight(.semibold))
+                Spacer()
+                Text("\(selectedOffsets.count)/4")
+                    .font(.caption.monospacedDigit())
+                    .foregroundStyle(.secondary)
+            }
+            ForEach(nonEmptyEntries, id: \.offset) { entry in
+                lyricPickerRow(offset: entry.offset, line: entry.line)
+            }
+        }
+    }
+
+    private func lyricPickerRow(offset: Int, line: LyricLine) -> some View {
+        let selected = selectedOffsets.contains(offset)
+        return Button {
+            toggleLyricSelection(offset: offset)
+        } label: {
+            HStack(spacing: 10) {
+                Image(systemName: selected ? "checkmark.circle.fill" : "circle")
+                    .foregroundStyle(selected ? PlayerTheme.accent : Color.secondary)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(line.text)
+                        .font(.subheadline)
+                        .foregroundStyle(Color.primary)
+                    if includeTranslation, let trans = line.translation {
+                        Text(trans)
+                            .font(.caption)
+                            .foregroundStyle(Color.secondary)
+                    }
+                }
+                Spacer(minLength: 0)
+            }
+            .padding(10)
+            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        }
+        .buttonStyle(.plain)
+    }
+
+    private func toggleLyricSelection(offset: Int) {
+        if selectedOffsets.contains(offset) {
+            if selectedOffsets.count > 1 {
+                selectedOffsets.remove(offset)
+            }
+        } else if selectedOffsets.count < 4 {
+            selectedOffsets.insert(offset)
         }
     }
 
