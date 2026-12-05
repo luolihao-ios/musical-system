@@ -13,6 +13,42 @@ struct DiscoveryShelf: Identifiable, Hashable, Codable, Sendable {
     let groups: [DiscoveryGroup]
 }
 
+struct DiscoveryCategory: Identifiable, Hashable, Sendable {
+    let id: String
+    let title: String
+    let query: String
+    let systemImage: String
+    let accentHex: UInt32
+
+    static func presets(for market: DiscoveryMarket) -> [DiscoveryCategory] {
+        let isChinese = ["CN", "TW", "HK", "MO"].contains(market.region.uppercased())
+        if isChinese {
+            return [
+                .init(id: "pop", title: String(localized: "华语流行"), query: "华语流行", systemImage: "music.mic", accentHex: 0x0EA5E9),
+                .init(id: "cantopop", title: String(localized: "经典粤语"), query: "经典粤语", systemImage: "star.fill", accentHex: 0xF59E0B),
+                .init(id: "folk", title: String(localized: "独立民谣"), query: "独立民谣", systemImage: "guitars.fill", accentHex: 0x10B981),
+                .init(id: "chill", title: String(localized: "治愈轻音乐"), query: "治愈轻音乐", systemImage: "leaf.fill", accentHex: 0x14B8A6),
+                .init(id: "rnb", title: String(localized: "都市 R&B"), query: "都市R&B", systemImage: "waveform", accentHex: 0x8B5CF6),
+                .init(id: "jazz", title: String(localized: "爵士微醺"), query: "爵士钢琴", systemImage: "music.quarternote.3", accentHex: 0xEC4899),
+                .init(id: "guofeng", title: String(localized: "国风古韵"), query: "国风精选", systemImage: "sparkles", accentHex: 0xEF4444),
+                .init(id: "sleep", title: String(localized: "深夜助眠"), query: "晚安钢琴曲", systemImage: "moon.stars.fill", accentHex: 0x6366F1),
+                .init(id: "workout", title: String(localized: "运动燃脂"), query: "运动电音", systemImage: "figure.run", accentHex: 0xF97316),
+                .init(id: "western", title: String(localized: "欧美热歌"), query: "欧美热歌", systemImage: "globe", accentHex: 0x3B82F6)
+            ]
+        }
+        return [
+            .init(id: "acoustic", title: "Acoustic", query: "acoustic", systemImage: "guitars.fill", accentHex: 0x10B981),
+            .init(id: "piano", title: "Piano", query: "piano", systemImage: "pianokeys", accentHex: 0x0EA5E9),
+            .init(id: "folk", title: "Indie Folk", query: "indie folk", systemImage: "leaf.fill", accentHex: 0x14B8A6),
+            .init(id: "electronic", title: "Electronic", query: "electronic", systemImage: "waveform", accentHex: 0x8B5CF6),
+            .init(id: "jazz", title: "Jazz", query: "jazz", systemImage: "music.quarternote.3", accentHex: 0xEC4899),
+            .init(id: "lofi", title: "Lo-Fi Chill", query: "chillout", systemImage: "headphones", accentHex: 0xF59E0B),
+            .init(id: "classical", title: "Classical", query: "classical", systemImage: "sparkles", accentHex: 0xEF4444),
+            .init(id: "sleep", title: "Sleep", query: "ambient", systemImage: "moon.stars.fill", accentHex: 0x6366F1)
+        ]
+    }
+}
+
 struct DiscoveryFeed: Codable, Sendable {
     let recommendations: [CatalogTrack]
     let shelves: [DiscoveryShelf]
@@ -82,7 +118,7 @@ final class DiscoveryModel {
         if let fixtureTracks {
             tracks = fixtureTracks
         } else if feedLoader != nil,
-                  let data = defaults.data(forKey: "discovery.feed.v2.\(market.region)"),
+                  let data = defaults.data(forKey: "discovery.feed.v3.\(market.region)"),
                   let cached = try? JSONDecoder().decode(DiscoveryFeed.self, from: data).filtered() {
             tracks = cached.recommendations
             shelves = cached.shelves
@@ -126,7 +162,7 @@ final class DiscoveryModel {
                 tracks = feed.recommendations
                 shelves = feed.shelves
                 if let data = try? JSONEncoder().encode(feed) {
-                    defaults.set(data, forKey: "discovery.feed.v2.\(market.region)")
+                    defaults.set(data, forKey: "discovery.feed.v3.\(market.region)")
                 }
                 return
             }

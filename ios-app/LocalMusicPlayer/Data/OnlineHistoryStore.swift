@@ -169,6 +169,31 @@ final class OnlineHistoryStore {
         if changed { save() }
     }
 
+    func updateLyrics(trackID: String, lyricsReference: String) {
+        var changed = false
+        if let index = favorites.firstIndex(where: { $0.id == trackID }) {
+            let item = favorites[index]
+            favorites[index] = TrackSnapshot(
+                id: item.id, title: item.title, artist: item.artist, album: item.album,
+                duration: item.duration, sourceKind: item.sourceKind, sourceReference: item.sourceReference,
+                artworkReference: item.artworkReference, lyricsReference: lyricsReference,
+                isLiked: true, isAvailable: true, lastPlayedAt: item.lastPlayedAt
+            )
+            changed = true
+        }
+        if let index = recentlyPlayed.firstIndex(where: { $0.id == trackID }) {
+            let item = recentlyPlayed[index]
+            recentlyPlayed[index] = TrackSnapshot(
+                id: item.id, title: item.title, artist: item.artist, album: item.album,
+                duration: item.duration, sourceKind: item.sourceKind, sourceReference: item.sourceReference,
+                artworkReference: item.artworkReference, lyricsReference: lyricsReference,
+                isLiked: item.isLiked, isAvailable: true, lastPlayedAt: item.lastPlayedAt
+            )
+            changed = true
+        }
+        if changed { save() }
+    }
+
     private func load() {
         guard let data = try? Data(contentsOf: fileURL),
               let payload = try? JSONDecoder().decode(StoragePayload.self, from: data) else {

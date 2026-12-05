@@ -57,6 +57,17 @@ final class PlaybackController: PlaybackControlling {
         engine.onEnded = { [weak self] in
             try? await self?.handleCompletion()
         }
+        engine.onSystemPause = { [weak self] in
+            guard let self, self.state.isPlaying else { return }
+            var updated = self.state
+            updated.isPlaying = false
+            updated.position = self.engine.position
+            self.state = updated
+            try? self.savePreferences()
+        }
+        engine.onPlaybackFailed = { [weak self] reason in
+            await self?.handlePlaybackFailure(reason: reason)
+        }
         engine.onPositionChanged = { [weak self] position in
             guard let self, self.acceptsPositionUpdates else { return }
             var updated = self.state
@@ -298,6 +309,14 @@ final class PlaybackController: PlaybackControlling {
         try savePreferences()
     }
 
+    func setPlaybackRate(_ rate: Float) {
+        engine.playbackRate = EqualizerSettings.clampedRate(rate)
+    }
+
+    func applyEqualizer(_ settings: EqualizerSettings) {
+        engine.applyEqualizer(settings)
+    }
+
     func persistCurrentState() throws {
         var persistedState = state
         persistedState.position = engine.position
@@ -437,6 +456,49 @@ final class PlaybackController: PlaybackControlling {
         throw PlaybackError.invalidSource
     }
 
+    private func handlePlaybackFailure(reason: String) async {
+        PlaybackDiagnostics.log("播放引擎回调失败：\(reason)")
+        guard let current = state.currentTrack else { return }
+        if current.sourceKind == .onlinePreview,
+           let fresh = await OnlineCatalog.shared.resolveFreshPlayableTrack(title: current.title, artist: current.artist),
+           let freshURL = fresh.previewURL?.absoluteString,
+           freshURL != current.sourceReference {
+            let resumeAt = max(0, state.position - 0.5)
+            let updated = TrackSnapshot(
+                id: current.id,
+                title: current.title,
+                artist: current.artist,
+                album: fresh.isShortPreview ? "\(fresh.provider) · 试听" : fresh.provider,
+                duration: current.duration,
+                sourceKind: .onlinePreview,
+                sourceReference: freshURL,
+                artworkReference: current.artworkReference ?? fresh.artworkURL?.absoluteString,
+                lyricsReference: current.lyricsReference,
+                isLiked: current.isLiked,
+                isAvailable: true,
+                lastPlayedAt: current.lastPlayedAt
+            )
+            let updatedQueue = state.queue.map { $0.id == current.id ? updated : $0 }
+            do {
+                try await playTrackInternal(updated, in: updatedQueue, resetOnFailure: false)
+                if resumeAt > 1 {
+                    try? seek(to: resumeAt)
+                }
+                return
+            } catch {}
+        }
+        if state.queue.count > 1 {
+            do {
+                try await next()
+                onAutoSkipNotice?(String(localized: "当前音源中断，已切换下一首"))
+                return
+            } catch {}
+        }
+        var paused = state
+        paused.isPlaying = false
+        state = paused
+    }
+
     private func preloadNextTrackIfNeeded() {
         guard let index = nextAvailableIndex(),
               state.queue.indices.contains(index) else { return }
@@ -452,6 +514,36 @@ final class PlaybackController: PlaybackControlling {
            let artURL = URL(string: art) {
             Task(priority: .utility) {
                 _ = await RemoteImageCache.shared.load(url: artURL, maxPixelSize: 600)
+            }
+        }
+        if nextTrack.lyricsReference == nil,
+           LyricsCacheStore.shared.cachedLyrics(for: nextTrack) == nil,
+           !LyricsCacheStore.shared.isRecentlyNotFound(for: nextTrack) {
+            let query = MusicResourceQuery(
+                title: nextTrack.title,
+                artist: nextTrack.artist,
+                album: nextTrack.album,
+                duration: nextTrack.duration,
+                trackID: nextTrack.id
+            )
+            Task(priority: .utility) {
+                let result = await OnlineMusicResources.shared.search(query, lyrics: true, cover: false)
+                guard let lyrics = result.lyrics,
+                      !lyrics.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+                    await MainActor.run {
+                        LyricsCacheStore.shared.markNotFound(for: nextTrack)
+                    }
+                    return
+                }
+                await MainActor.run {
+                    if let url = try? LyricsCacheStore.shared.save(
+                        primary: lyrics,
+                        translated: result.translatedLyrics,
+                        for: nextTrack
+                    ) {
+                        OnlineHistoryStore.shared.updateLyrics(trackID: nextTrack.id, lyricsReference: url.path)
+                    }
+                }
             }
         }
     }

@@ -7,7 +7,7 @@ enum CoverArtworkOrigin: String, Codable, Sendable {
 struct CoverSearchHistory: Codable, Equatable, Sendable {
     enum Status: String, Codable, Sendable { case pending, searching, found, notFound, failed }
     // 仅搜索策略真正改变时递增，不使用 App 版本号。
-    static let currentRevision = 1
+    static let currentRevision = 2
     var status: Status
     var queryKey: String
     var revision: Int

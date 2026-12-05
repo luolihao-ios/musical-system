@@ -4,12 +4,23 @@ import UIKit
 
 @MainActor
 final class CatalogCoverSearchTests: XCTestCase {
-    func testCoverMatchingIgnoresLiveVersionDurationAndRanksSameArtistFirst() throws {
-        let query = MusicResourceQuery(title: "明天你好 (Live)", artist: "薛之谦,合唱者", album: "现场", duration: 999)
-        let original = try XCTUnwrap(CoverQueryPolicy.score(title: "明天，你好", artist: "牛奶咖啡", album: "早上好", query: query, fallback: false))
+    func testCoverMatchingRejectsOtherArtistsAndRanksExactAlbumHighest() throws {
+        let query = MusicResourceQuery(title: "明天你好 (Live)", artist: "薛之谦,合唱者", album: "现场专辑", duration: 240)
+        XCTAssertNil(CoverQueryPolicy.score(title: "明天，你好", artist: "牛奶咖啡", album: "早上好", query: query, fallback: false), "明确指定歌手时不能错配其他歌手的封面")
         let sameArtist = try XCTUnwrap(CoverQueryPolicy.score(title: "明天你好", artist: "薛之谦", album: "", query: query, fallback: false))
-        XCTAssertGreaterThan(sameArtist, original)
+        let sameArtistAndAlbum = try XCTUnwrap(CoverQueryPolicy.score(title: "明天你好", artist: "薛之谦", album: "现场专辑", query: query, fallback: false))
+        XCTAssertGreaterThan(sameArtistAndAlbum, sameArtist)
+        XCTAssertNil(CoverQueryPolicy.score(title: "明天你好 (DJ版)", artist: "薛之谦", album: "", query: query, fallback: false))
         XCTAssertNil(CoverQueryPolicy.score(title: "完全无关", artist: "其他人", album: "", query: query, fallback: false))
+    }
+
+    func testStrictTitleRejectsSubstringAndMatchesTraditionalChineseArtist() {
+        let shortQuery = MusicResourceQuery(title: "告白", artist: "歌手A", album: "", duration: 0)
+        XCTAssertNil(CoverQueryPolicy.score(title: "告白气球", artist: "歌手A", album: "", query: shortQuery, fallback: false))
+
+        let traditionalQuery = MusicResourceQuery(title: "晴天", artist: "周杰倫", album: "", duration: 269)
+        XCTAssertNotNil(CoverQueryPolicy.score(title: "晴天", artist: "周杰伦", album: "叶惠美", query: traditionalQuery, fallback: false, duration: 269))
+        XCTAssertTrue(CoverQueryPolicy.searchTerm(for: traditionalQuery, fallback: false).contains("周杰倫"))
     }
 
     func testChineseImportsQueryDomesticSourcesFirstUsingOnlyCatalogHosts() async throws {
@@ -50,7 +61,7 @@ final class CatalogCoverSearchTests: XCTestCase {
     func testFailedDomesticSourceCannotHideAnotherSourceCover() async throws {
         let fixture = CoverHTTPFixtures(mode: .failedNetEase, image: imageData())
         let service = CatalogCoverSearch(transport: fixture, providers: [.netease, .itunes])
-        let result = try await service.findCover(MusicResourceQuery(title: "明天你好 (Cover 牛奶咖啡)", artist: "歌手", album: "", duration: 600))
+        let result = try await service.findCover(MusicResourceQuery(title: "明天你好 (Cover 牛奶咖啡)", artist: "牛奶咖啡", album: "", duration: 600))
         XCTAssertEqual(result?.provider, "itunes")
         XCTAssertFalse(result?.artistFallback ?? true)
         XCTAssertNotNil(result.flatMap { UIImage(data: $0.data) })
@@ -82,17 +93,21 @@ final class CatalogCoverSearchTests: XCTestCase {
         XCTAssertEqual(result?.imageURL.lastPathComponent, "target.png")
     }
 
-    func testArtistAlbumIsUsedOnlyAfterSongSearchHasNoResult() async throws {
+    func testArtistAlbumIsUsedOnlyWhenAlbumNameIsPresentAndSongSearchHasNoResult() async throws {
         let fixture = CoverHTTPFixtures(mode: .artistFallback, image: imageData())
         let service = CatalogCoverSearch(transport: fixture, providers: [.itunes])
-        let result = try await service.findCover(MusicResourceQuery(title: "找不到的录音", artist: "王杰", album: "", duration: 0))
-        XCTAssertEqual(result?.artistFallback, true)
-        XCTAssertEqual(result?.title, "一场游戏一场梦")
+        let noAlbumResult = try await service.findCover(MusicResourceQuery(title: "找不到的录音", artist: "王杰", album: "", duration: 0))
+        XCTAssertNil(noAlbumResult, "没有专辑名时不能随意用歌手其他专辑封面顶替")
+
+        let withAlbumResult = try await service.findCover(MusicResourceQuery(title: "找不到的录音", artist: "王杰", album: "一场游戏一场梦", duration: 0))
+        XCTAssertEqual(withAlbumResult?.artistFallback, true)
+        XCTAssertEqual(withAlbumResult?.title, "一场游戏一场梦")
         let requests = await fixture.requests
         let terms = requests.filter { $0.url?.host == "itunes.apple.com" }.compactMap {
             URLComponents(url: $0.url!, resolvingAgainstBaseURL: false)?.queryItems?.first(where: { $0.name == "term" })?.value
         }
-        XCTAssertEqual(terms, ["找不到的录音", "王杰"])
+        XCTAssertTrue(terms.contains("找不到的录音 王杰"))
+        XCTAssertTrue(terms.contains("王杰 一场游戏一场梦"))
     }
 
     func testOtherProvidersParseTheirOwnCoverResponses() async throws {
@@ -197,7 +212,7 @@ private actor CoverHTTPFixtures: CoverHTTPTransport {
         }
         if mode == .artistFallback, url.host == "itunes.apple.com" {
             let term = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first(where: { $0.name == "term" })?.value
-            if term == "王杰" { return Data(#"{"results":[{"collectionName":"一场游戏一场梦","artistName":"王杰","artworkUrl100":"https://example.org/cover.png"}]}"#.utf8) }
+            if term == "王杰 一场游戏一场梦" { return Data(#"{"results":[{"collectionName":"一场游戏一场梦","artistName":"王杰","artworkUrl100":"https://example.org/cover.png"}]}"#.utf8) }
         }
         // 每个服务都返回自身真实使用的外层结构，不能用同一空对象掩盖解析错误。
         switch url.host {

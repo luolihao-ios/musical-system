@@ -35,4 +35,11 @@ final class DiscoveryFeedTests: XCTestCase {
         XCTAssertEqual(feed.recommendations.map(\.id), ["a"])
         XCTAssertEqual(feed.shelves.map(\.id), ["top"])
     }
+
+    func testPresetsProvideRichCategoriesForChineseAndGlobalMarkets() {
+        let cnCategories = DiscoveryCategory.presets(for: DiscoveryMarket(locale: Locale(identifier: "zh_CN")))
+        let usCategories = DiscoveryCategory.presets(for: DiscoveryMarket(locale: Locale(identifier: "en_US")))
+        XCTAssertGreaterThanOrEqual(cnCategories.count, 8)
+        XCTAssertGreaterThanOrEqual(usCategories.count, 6)
+    }
 }

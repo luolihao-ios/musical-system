@@ -1,10 +1,16 @@
 import SwiftUI
 
+@MainActor
 struct PlaylistsView: View {
     @Bindable var model: PlaylistsModel
 
     @State private var showCreate = false
+    @State private var showPaywall = false
     @State private var newName = ""
+
+    private var customPlaylistCount: Int {
+        model.playlists.filter { !$0.isBuiltIn }.count
+    }
 
     var body: some View {
         List {
@@ -49,7 +55,12 @@ struct PlaylistsView: View {
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 Button {
-                    showCreate = true
+                    if customPlaylistCount >= ProEntitlementStore.freeCustomPlaylistLimit
+                        && !ProEntitlementStore.shared.isPro {
+                        showPaywall = true
+                    } else {
+                        showCreate = true
+                    }
                 } label: {
                     Label("新建歌单", systemImage: "plus")
                 }
@@ -62,6 +73,9 @@ struct PlaylistsView: View {
                 _ = try? model.create(name: newName)
                 newName = ""
             }
+        }
+        .sheet(isPresented: $showPaywall) {
+            ProPaywallView(highlightedFeature: .libraryPro)
         }
     }
 }

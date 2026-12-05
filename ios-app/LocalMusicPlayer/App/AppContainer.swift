@@ -62,8 +62,15 @@ final class AppContainer {
             playback: playback,
             online: OnlineMusicResources.shared,
             store: store,
-            tasteProfile: inMemory ? nil : TasteProfileStore.shared
+            tasteProfile: inMemory ? nil : TasteProfileStore.shared,
+            lyricsCache: inMemory ? .ephemeral() : .shared,
+            autoFetchLyrics: !inMemory
         )
+        if !inMemory && ProEntitlementStore.cachedIsPro {
+            let eq = EqualizerStore.shared.settings
+            playback.setPlaybackRate(eq.playbackRate)
+            playback.applyEqualizer(eq)
+        }
 
         self.modelContainer = modelContainer
         self.store = store

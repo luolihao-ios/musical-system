@@ -25,16 +25,39 @@ struct CatalogTrack: Identifiable, Sendable, Equatable, Hashable, Codable {
     let previewURL: URL?
     let artworkURL: URL?
     let providerAllowsDownload: Bool?
+    let isShortPreviewOverride: Bool?
     var allowsDownload: Bool { license.allowsDownload && (providerAllowsDownload ?? (provider != "Jamendo")) }
-    var isShortPreview: Bool { provider.hasPrefix("iTunes") }
-    init(id: String, title: String, artist: String, audioURL: URL, license: CatalogLicense, provider: String = "", previewURL: URL? = nil, artworkURL: URL? = nil, providerAllowsDownload: Bool? = nil) {
-        self.id = id; self.title = title; self.artist = artist; self.audioURL = audioURL; self.license = license; self.provider = provider; self.previewURL = previewURL; self.artworkURL = artworkURL
+    var isShortPreview: Bool { isShortPreviewOverride ?? provider.hasPrefix("iTunes") }
+    init(
+        id: String,
+        title: String,
+        artist: String,
+        audioURL: URL,
+        license: CatalogLicense,
+        provider: String = "",
+        previewURL: URL? = nil,
+        artworkURL: URL? = nil,
+        providerAllowsDownload: Bool? = nil,
+        isShortPreviewOverride: Bool? = nil
+    ) {
+        self.id = id
+        self.title = title
+        self.artist = artist
+        self.audioURL = audioURL
+        self.license = license
+        self.provider = provider
+        self.previewURL = previewURL
+        self.artworkURL = artworkURL
         self.providerAllowsDownload = providerAllowsDownload
+        self.isShortPreviewOverride = isShortPreviewOverride
     }
     var previewID: String { "online-preview-\(id)" }
     func previewSnapshot(artworkPath: String? = nil) -> TrackSnapshot? {
         guard let previewURL else { return nil }
-        return TrackSnapshot(id: previewID, title: title, artist: artist, album: provider,
+        let snapshotAlbum = (isShortPreview && !provider.hasPrefix("iTunes") && !provider.isEmpty)
+            ? "\(provider) · 试听"
+            : provider
+        return TrackSnapshot(id: previewID, title: title, artist: artist, album: snapshotAlbum,
             duration: 0, sourceKind: .onlinePreview, sourceReference: previewURL.absoluteString,
             artworkReference: artworkPath)
     }
@@ -197,7 +220,10 @@ actor OnlineCatalog: CatalogDownloading {
             })
         }
 
-        let unseenCandidates = candidates.filter { !existingIDs.contains($0.track.previewID) }
+        let unseenFull = candidates.filter { !$0.track.isShortPreview && !existingIDs.contains($0.track.previewID) }
+        let unseenCandidates = unseenFull.isEmpty
+            ? candidates.filter { !existingIDs.contains($0.track.previewID) }
+            : unseenFull
         return RecommendationEngine.rankAndDiversify(unseenCandidates, taste: effectiveTaste, limit: 10)
     }
 
@@ -207,9 +233,13 @@ actor OnlineCatalog: CatalogDownloading {
             .filter { !$0.isEmpty }
             .joined(separator: " ")
         guard !keyword.isEmpty else { return nil }
-        if let netease = try? await searchNetEase(query: keyword),
-           let first = netease.first(where: { $0.previewURL != nil }) {
-            return first
+        if let netease = try? await searchNetEase(query: keyword) {
+            if let full = netease.first(where: { $0.previewURL != nil && !$0.isShortPreview }) {
+                return full
+            }
+            if let fallback = netease.first(where: { $0.previewURL != nil }) {
+                return fallback
+            }
         }
         if let itunes = try? await searchITunes(query: keyword),
            let first = itunes.first(where: { $0.previewURL != nil }) {
@@ -242,27 +272,34 @@ actor OnlineCatalog: CatalogDownloading {
 
     nonisolated static func prioritizePlayable(_ tracks: [CatalogTrack]) -> [CatalogTrack] {
         let unique = tracks.removingDuplicates()
-        var artworkByTitle: [String: URL] = [:]
+        var artworkByTrackKey: [String: URL] = [:]
+        func trackArtworkKey(_ track: CatalogTrack) -> String? {
+            let t = OnlineMusicResources.normalized(track.title)
+            let a = OnlineMusicResources.normalized(CoverQueryPolicy.primaryArtist(track.artist))
+            guard !t.isEmpty, !a.isEmpty else { return nil }
+            return "\(t)|\(a)"
+        }
         for track in unique {
-            if let art = track.artworkURL {
-                let key = track.title.lowercased().trimmingCharacters(in: .whitespacesAndNewlines)
-                if !key.isEmpty && artworkByTitle[key] == nil {
-                    artworkByTitle[key] = art
-                }
+            if let art = track.artworkURL, let key = trackArtworkKey(track), artworkByTrackKey[key] == nil {
+                artworkByTrackKey[key] = art
             }
         }
         let enriched = unique.map { track -> CatalogTrack in
-            guard track.artworkURL == nil else { return track }
-            let key = track.title.lowercased().trimmingCharacters(in: .whitespacesAndNewlines)
-            guard let art = artworkByTitle[key] else { return track }
+            guard track.artworkURL == nil,
+                  let key = trackArtworkKey(track),
+                  let art = artworkByTrackKey[key] else { return track }
             return CatalogTrack(
                 id: track.id, title: track.title, artist: track.artist,
                 audioURL: track.audioURL, license: track.license, provider: track.provider,
                 previewURL: track.previewURL, artworkURL: art,
-                providerAllowsDownload: track.providerAllowsDownload
+                providerAllowsDownload: track.providerAllowsDownload,
+                isShortPreviewOverride: track.isShortPreviewOverride
             )
         }
-        return enriched.filter { $0.previewURL != nil } + enriched.filter { $0.previewURL == nil }
+        let fullPlayable = enriched.filter { $0.previewURL != nil && !$0.isShortPreview }
+        let shortPlayable = enriched.filter { $0.previewURL != nil && $0.isShortPreview }
+        let unplayable = enriched.filter { $0.previewURL == nil }
+        return fullPlayable + shortPlayable + unplayable
     }
 
     nonisolated static func iTunesRegion(storefront: String?, locale: Locale) -> String {
@@ -415,6 +452,27 @@ actor OnlineCatalog: CatalogDownloading {
         return (try? await searchNetEase(query: query)) ?? []
     }
 
+    private func preferFullLength(_ tracks: [CatalogTrack]) -> [CatalogTrack] {
+        let full = DiscoveryModel.playableTracks(tracks.filter { !$0.isShortPreview })
+        return full.isEmpty ? DiscoveryModel.playableTracks(tracks) : full
+    }
+
+    func tracks(forCategory category: DiscoveryCategory) async -> [CatalogTrack] {
+        let hasCJK = category.query.unicodeScalars.contains { (0x4E00...0x9FFF).contains($0.value) }
+        if hasCJK {
+            let ne = (try? await searchNetEase(query: category.query)) ?? []
+            let preferred = preferFullLength(ne)
+            if !preferred.isEmpty { return preferred }
+        }
+        let clientID = UserDefaults.standard.string(forKey: "jamendoClientID") ?? ""
+        async let jamendo = try? searchJamendo(query: category.query, clientID: clientID)
+        async let archive = try? searchInternetArchive(query: category.query, maxDocuments: 4)
+        async let itunes = try? searchITunes(query: category.query)
+        let (jTracks, aTracks, iTracks) = await (jamendo, archive, itunes)
+        let full = DiscoveryModel.playableTracks((jTracks ?? []) + (aTracks ?? []))
+        return full.isEmpty ? DiscoveryModel.playableTracks(iTracks ?? []) : full
+    }
+
     func discoveryFeed(for market: DiscoveryMarket, taste: TasteSnapshot? = nil) async -> DiscoveryFeed {
         let effectiveTaste = taste ?? TasteSnapshot.neutral()
         let plan = RecommendationEngine.recallPlan(for: market, taste: effectiveTaste)
@@ -425,13 +483,28 @@ actor OnlineCatalog: CatalogDownloading {
             async let coreResults = fetchNetEaseBatch(plan.coreQueries)
             async let tagResults = fetchNetEaseOptional(plan.tagQuery)
             async let contextResults = try? searchNetEase(query: plan.contextQuery)
-            async let fresh0Results = try? searchNetEase(query: plan.freshQueries.first ?? "热门华语")
+            async let fresh0Results = try? searchNetEase(query: plan.freshQueries.first ?? "华语热歌")
             async let fresh1Results = try? searchNetEase(query: plan.freshQueries.count > 1 ? plan.freshQueries[1] : "钢琴曲")
+            async let hotChartTask = try? searchNetEase(query: "华语热歌")
+            async let newChartTask = try? searchNetEase(query: "新歌速递")
+            async let classicChartTask = try? searchNetEase(query: "经典怀旧金曲")
+            async let focusTask = try? searchNetEase(query: "专注轻音乐")
+            async let nightTask = try? searchNetEase(query: "深夜治愈")
+            async let cantopopTask = try? searchNetEase(query: "经典粤语")
+            async let rnbTask = try? searchNetEase(query: "都市R&B")
+            async let guofengTask = try? searchNetEase(query: "国风精选")
+            async let jazzTask = try? searchNetEase(query: "爵士微醺")
+            async let electroTask = try? searchNetEase(query: "电子纯音乐")
             async let itunesResults = try? searchITunes(query: plan.itunesQuery)
-            async let openFallback = try? archiveGroups(query: nil, order: .popular, limit: 5)
+            async let openFallback = try? archiveGroups(query: nil, order: .popular, limit: 6)
 
-            let (coreTracks, tagTracks, contextTracksOpt, fresh0Opt, fresh1Opt, itunesOpt, archiveAlbums) =
-                await (coreResults, tagResults, contextResults, fresh0Results, fresh1Results, itunesResults, openFallback)
+            let (coreTracks, tagTracks, contextTracksOpt, fresh0Opt, fresh1Opt) =
+                await (coreResults, tagResults, contextResults, fresh0Results, fresh1Results)
+            let (hotChartRaw, newChartRaw, classicChartRaw, focusRaw, nightRaw) =
+                await (hotChartTask, newChartTask, classicChartTask, focusTask, nightTask)
+            let (cantopopRaw, rnbRaw, guofengRaw, jazzRaw, electroRaw) =
+                await (cantopopTask, rnbTask, guofengTask, jazzTask, electroTask)
+            let (itunesOpt, archiveAlbums) = await (itunesResults, openFallback)
 
             let contextTracks = contextTracksOpt ?? []
             let fresh0Tracks = fresh0Opt ?? []
@@ -445,38 +518,63 @@ actor OnlineCatalog: CatalogDownloading {
             candidates.append(contentsOf: contextTracks.map { RecallCandidate(track: $0, channel: .timeContext) })
             candidates.append(contentsOf: fresh0Tracks.map { RecallCandidate(track: $0, channel: .dailyFresh) })
             candidates.append(contentsOf: fresh1Tracks.map { RecallCandidate(track: $0, channel: .exploration) })
-            let itunesChannel: RecallChannel = plan.coreQueries.isEmpty ? .dailyFresh : .coreArtist
-            candidates.append(contentsOf: itunesTracks.map { RecallCandidate(track: $0, channel: itunesChannel) })
 
-            let rankedRecs = RecommendationEngine.rankAndDiversify(candidates, taste: effectiveTaste, limit: 12)
-            let chartTracks = RecommendationEngine.rankAndDiversify(
-                fresh0Tracks.map { RecallCandidate(track: $0, channel: .dailyFresh) }
-                    + itunesTracks.map { RecallCandidate(track: $0, channel: .exploration) },
-                taste: effectiveTaste,
-                limit: 12
-            )
-            let calmList = DiscoveryModel.playableTracks(contextTracks)
-            let folkList = DiscoveryModel.playableTracks(fresh1Tracks)
-            let pianoList = DiscoveryModel.playableTracks(tagTracks.isEmpty ? fresh0Tracks : tagTracks)
-            let itunesList = DiscoveryModel.playableTracks(itunesTracks)
+            let fullCandidates = candidates.filter { !$0.track.isShortPreview && $0.track.previewURL != nil }
+            let effectiveCandidates = fullCandidates.isEmpty
+                ? candidates + itunesTracks.map { RecallCandidate(track: $0, channel: plan.coreQueries.isEmpty ? .dailyFresh : .coreArtist) }
+                : fullCandidates
 
-            let mixes: [DiscoveryGroup] = [
+            let rankedRecs = RecommendationEngine.rankAndDiversify(effectiveCandidates, taste: effectiveTaste, limit: 12)
+            let hotChartList = preferFullLength(hotChartRaw ?? fresh0Tracks)
+            let newChartList = preferFullLength(newChartRaw ?? tagTracks)
+            let classicChartList = preferFullLength(classicChartRaw ?? fresh1Tracks)
+            let calmList = preferFullLength(contextTracks)
+            let focusList = preferFullLength(focusRaw ?? contextTracks)
+            let nightList = preferFullLength(nightRaw ?? fresh1Tracks)
+            let folkList = preferFullLength(fresh1Tracks)
+            let pianoList = preferFullLength(tagTracks.isEmpty ? fresh0Tracks : tagTracks)
+            let popList = preferFullLength(hotChartList)
+            let cantopopList = preferFullLength(cantopopRaw ?? [])
+            let rnbList = preferFullLength(rnbRaw ?? [])
+            let guofengList = preferFullLength(guofengRaw ?? [])
+            let jazzList = preferFullLength(jazzRaw ?? [])
+            let electroList = preferFullLength(electroRaw ?? [])
+
+            let charts: [DiscoveryGroup] = [
+                .init(id: "popular", title: "华语热歌榜", tracks: hotChartList),
+                .init(id: "chart-new", title: "新歌速递榜", tracks: newChartList),
+                .init(id: "chart-classic", title: "经典怀旧榜", tracks: classicChartList),
+                .init(id: "chart-pure", title: "治愈纯音乐榜", tracks: pianoList)
+            ]
+            let scenes: [DiscoveryGroup] = [
                 .init(id: "calm", title: "轻松时刻", tracks: calmList),
+                .init(id: "focus", title: "专注工作", tracks: focusList),
+                .init(id: "night", title: "深夜治愈", tracks: nightList),
                 .init(id: "folk", title: "民谣精选", tracks: folkList),
                 .init(id: "piano", title: "钢琴漫游", tracks: pianoList),
-                .init(id: "itunes-picks", title: "华语精选", tracks: itunesList)
+                .init(id: "coffee", title: "咖啡馆午后", tracks: jazzList.isEmpty ? calmList : jazzList)
+            ]
+            let genres: [DiscoveryGroup] = [
+                .init(id: "genre-pop", title: "华语流行", tracks: popList),
+                .init(id: "genre-cantopop", title: "经典粤语", tracks: cantopopList),
+                .init(id: "genre-rnb", title: "都市 R&B", tracks: rnbList),
+                .init(id: "genre-guofeng", title: "国风精选", tracks: guofengList),
+                .init(id: "genre-jazz", title: "爵士微醺", tracks: jazzList),
+                .init(id: "genre-electro", title: "电子节拍", tracks: electroList)
             ]
             let radios: [DiscoveryGroup] = [
+                .init(id: "radio-hot", title: "华语热播", tracks: hotChartList),
                 .init(id: "radio-calm", title: "轻松时刻", tracks: calmList + pianoList),
-                .init(id: "radio-hot", title: "华语热播", tracks: chartTracks),
-                .init(id: "radio-folk", title: "民谣电台", tracks: folkList)
+                .init(id: "radio-folk", title: "民谣电台", tracks: folkList),
+                .init(id: "radio-night", title: "深夜钢琴", tracks: nightList)
             ]
             if !rankedRecs.isEmpty {
                 return DiscoveryFeed(recommendations: rankedRecs, shelves: [
-                    .init(id: "chart", title: "热门榜单", groups: [.init(id: "popular", title: "热门华语", tracks: chartTracks)]),
-                    .init(id: "mixes", title: "精选歌单", groups: mixes),
+                    .init(id: "chart", title: "热门榜单", groups: charts),
+                    .init(id: "scenes", title: "场景歌单", groups: scenes),
+                    .init(id: "genres", title: "曲风分类", groups: genres),
                     .init(id: "radio", title: "风格电台", groups: radios),
-                    .init(id: "recent", title: "最近收录", groups: [.init(id: "newest", title: "轻音乐精选", tracks: pianoList)]),
+                    .init(id: "recent", title: "新歌与精选", groups: [.init(id: "newest", title: "新声发现", tracks: newChartList), .init(id: "pure-music", title: "轻音乐精选", tracks: pianoList)]),
                     .init(id: "albums", title: "热门专辑", groups: albums)
                 ]).filtered()
             }
@@ -489,35 +587,44 @@ actor OnlineCatalog: CatalogDownloading {
         async let gentle = try? archiveGroups(query: plan.contextQuery, order: .popular, limit: 4)
         async let electronic = try? archiveGroups(query: "electronic", order: .popular, limit: 4)
         async let jazz = try? archiveGroups(query: "jazz", order: .popular, limit: 4)
-        let (jamendoResult, itunesGlobalResult, topResult, freshResult, calmResult, electroResult, swingResult) =
-            await (jamendoOpen, itunesGlobal, popular, recent, gentle, electronic, jazz)
+        async let folk = try? archiveGroups(query: "folk", order: .popular, limit: 4)
+        let (jamendoResult, itunesGlobalResult, topResult, freshResult, calmResult, electroResult, swingResult, folkResult) =
+            await (jamendoOpen, itunesGlobal, popular, recent, gentle, electronic, jazz, folk)
         let jamendo = DiscoveryModel.playableTracks(jamendoResult ?? [])
         let itunes = itunesGlobalResult ?? []
         let top = topResult ?? [], fresh = freshResult ?? [], calm = calmResult ?? []
-        let electro = electroResult ?? [], swing = swingResult ?? []
+        let electro = electroResult ?? [], swing = swingResult ?? [], folkGroups = folkResult ?? []
         let chart = top.compactMap { $0.tracks.first }
         let newest = fresh.compactMap { $0.tracks.first }
-        let mixes: [DiscoveryGroup] = [
+        let scenes: [DiscoveryGroup] = [
             .init(id: "calm", title: "轻松时刻", tracks: Array(jamendo.prefix(6)) + calm.compactMap { $0.tracks.first }),
-            .init(id: "electronic", title: "电子节拍", tracks: electro.compactMap { $0.tracks.first }),
-            .init(id: "jazz", title: "爵士漫游", tracks: swing.compactMap { $0.tracks.first })
+            .init(id: "focus", title: "专注工作", tracks: calm.flatMap(\.tracks)),
+            .init(id: "folk", title: "独立民谣", tracks: folkGroups.flatMap(\.tracks))
+        ]
+        let genres: [DiscoveryGroup] = [
+            .init(id: "electronic", title: "电子节拍", tracks: electro.flatMap(\.tracks)),
+            .init(id: "jazz", title: "爵士微醺", tracks: swing.flatMap(\.tracks)),
+            .init(id: "acoustic", title: "Acoustic", tracks: folkGroups.compactMap { $0.tracks.first })
         ]
         let radios: [DiscoveryGroup] = [
             .init(id: "radio-calm", title: "轻松时刻", tracks: jamendo + calm.flatMap(\.tracks)),
             .init(id: "radio-electronic", title: "电子节拍", tracks: electro.flatMap(\.tracks)),
-            .init(id: "radio-jazz", title: "爵士漫游", tracks: swing.flatMap(\.tracks))
+            .init(id: "radio-jazz", title: "爵士微醺", tracks: swing.flatMap(\.tracks))
         ]
         var globalCandidates: [RecallCandidate] = []
-        globalCandidates.append(contentsOf: itunes.map { RecallCandidate(track: $0, channel: plan.coreQueries.isEmpty ? .dailyFresh : .coreArtist) })
         globalCandidates.append(contentsOf: jamendo.map { RecallCandidate(track: $0, channel: .dailyFresh) })
         globalCandidates.append(contentsOf: calm.compactMap { $0.tracks.first }.map { RecallCandidate(track: $0, channel: .timeContext) })
         globalCandidates.append(contentsOf: chart.map { RecallCandidate(track: $0, channel: .dailyFresh) })
         globalCandidates.append(contentsOf: newest.map { RecallCandidate(track: $0, channel: .exploration) })
+        if globalCandidates.isEmpty {
+            globalCandidates.append(contentsOf: itunes.map { RecallCandidate(track: $0, channel: plan.coreQueries.isEmpty ? .dailyFresh : .coreArtist) })
+        }
         let rankedGlobal = RecommendationEngine.rankAndDiversify(globalCandidates, taste: effectiveTaste, limit: 12)
-        let finalGlobal = rankedGlobal.isEmpty ? (Array(jamendo.prefix(6)) + Array(mixes.flatMap(\.tracks).prefix(8)) + chart + newest) : rankedGlobal
+        let finalGlobal = rankedGlobal.isEmpty ? (Array(jamendo.prefix(6)) + Array(scenes.flatMap(\.tracks).prefix(8)) + chart + newest) : rankedGlobal
         return DiscoveryFeed(recommendations: finalGlobal, shelves: [
-            .init(id: "chart", title: "热门榜单", groups: [.init(id: "popular", title: "档案馆热门", tracks: chart)]),
-            .init(id: "mixes", title: "精选歌单", groups: mixes),
+            .init(id: "chart", title: "热门榜单", groups: [.init(id: "popular", title: "档案馆热门", tracks: chart), .init(id: "newest-chart", title: "最近收录", tracks: newest)]),
+            .init(id: "scenes", title: "场景歌单", groups: scenes),
+            .init(id: "genres", title: "曲风分类", groups: genres),
             .init(id: "radio", title: "风格电台", groups: radios),
             .init(id: "recent", title: "最近收录", groups: [.init(id: "newest", title: "最近收录", tracks: newest)]),
             .init(id: "albums", title: "热门专辑", groups: top)
@@ -657,6 +764,7 @@ actor OnlineCatalog: CatalogDownloading {
                 let resized = httpsValue.contains("?") ? httpsValue : httpsValue + "?param=400y400"
                 return URL(string: resized)
             }
+            let isFreeFullTrack = (item.fee == 0 || item.fee == 8)
             return CatalogTrack(
                 id: "netease-\(item.id)",
                 title: item.title,
@@ -665,7 +773,8 @@ actor OnlineCatalog: CatalogDownloading {
                 license: .unknown,
                 provider: "网易云音乐",
                 previewURL: preview,
-                artworkURL: artwork
+                artworkURL: artwork,
+                isShortPreviewOverride: !isFreeFullTrack
             )
         }
     }

@@ -18,10 +18,24 @@ struct CoverArtMatch: Sendable {
     let title: String
     let artistFallback: Bool
     let provider: String
+    let score: Int
 
-    init(data: Data, imageURL: URL, pageURL: URL?, title: String, artistFallback: Bool, provider: String) {
-        self.data = data; self.imageURL = imageURL; self.pageURL = pageURL
-        self.title = title; self.artistFallback = artistFallback; self.provider = provider
+    init(
+        data: Data,
+        imageURL: URL,
+        pageURL: URL?,
+        title: String,
+        artistFallback: Bool,
+        provider: String,
+        score: Int = 0
+    ) {
+        self.data = data
+        self.imageURL = imageURL
+        self.pageURL = pageURL
+        self.title = title
+        self.artistFallback = artistFallback
+        self.provider = provider
+        self.score = score
     }
 }
 

@@ -75,7 +75,7 @@ struct TrackSnapshot: Identifiable, Equatable, Codable, Sendable {
     let lastPlayedAt: Date?
 
     var isShortPreview: Bool {
-        sourceKind == .onlinePreview && album.hasPrefix("iTunes")
+        sourceKind == .onlinePreview && (album.hasPrefix("iTunes") || album.contains("试听"))
     }
 
     init(

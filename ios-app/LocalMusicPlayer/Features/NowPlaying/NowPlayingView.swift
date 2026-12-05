@@ -16,6 +16,7 @@ enum NowPlayingLyricSnippet {
     }
 }
 
+@MainActor
 struct NowPlayingView: View {
     @Bindable var model: NowPlayingModel
     var queueRequest: Int = 0
@@ -35,8 +36,15 @@ struct NowPlayingView: View {
     @State private var contentMode: NowPlayingContentMode = .artwork
     @State private var artworkTheme = NowPlayingArtworkTheme.fallback
     @AppStorage("player.visualMode") private var visualMode = PlayerVisualMode.cover
+    @AppStorage("player.lyrics.showTranslation") private var showLyricTranslation = true
+    @AppStorage("player.lyrics.fontScale") private var lyricFontScaleRaw = LyricFontScale.standard.rawValue
     @State private var showSleepTimer = false
+    @State private var showCustomSleepTimer = false
+    @State private var customSleepMinutes = "20"
     @State private var showSkinPicker = false
+    @State private var showEqualizer = false
+    @State private var showLyricShare = false
+    @State private var paywallFeature: ProFeature?
     @State private var scrubbingProgress: Double?
     private enum VerticalDragMode {
         case panelDismiss
@@ -294,6 +302,21 @@ struct NowPlayingView: View {
         .sheet(isPresented: $showSkinPicker) {
             PlayerAppearanceSheet(visualMode: $visualMode)
         }
+        .sheet(isPresented: $showEqualizer) {
+            EqualizerSheetView { settings in
+                model.applyEqualizer(settings)
+            }
+        }
+        .sheet(isPresented: $showLyricShare) {
+            LyricShareCardView(
+                track: model.state.currentTrack,
+                lines: model.lyricLines,
+                initialIndex: model.currentLyricIndex
+            )
+        }
+        .sheet(item: $paywallFeature) { feature in
+            ProPaywallView(highlightedFeature: feature)
+        }
         .confirmationDialog("定时暂停", isPresented: $showSleepTimer, titleVisibility: .visible) {
             ForEach([15, 30, 45, 60], id: \.self) { minutes in
                 Button {
@@ -302,8 +325,26 @@ struct NowPlayingView: View {
                     Text(String(format: NSLocalizedString("%lld 分钟", comment: ""), Int64(minutes)))
                 }
             }
+            Button(ProEntitlementStore.shared.isPro ? String(localized: "自定义时长…") : String(localized: "自定义时长… (Pro)")) {
+                if ProEntitlementStore.shared.isPro {
+                    showCustomSleepTimer = true
+                } else {
+                    paywallFeature = .libraryPro
+                }
+            }
             if model.sleepDeadline != nil {
                 Button("关闭定时暂停", role: .destructive) { model.scheduleSleepTimer(minutes: nil) }
+            }
+        }
+        .alert("自定义定时暂停", isPresented: $showCustomSleepTimer) {
+            TextField("分钟数（1-180）", text: $customSleepMinutes)
+                .keyboardType(.numberPad)
+            Button("取消", role: .cancel) {}
+            Button("开始定时") {
+                if let value = Int(customSleepMinutes.trimmingCharacters(in: .whitespacesAndNewlines)),
+                   (1...180).contains(value) {
+                    model.scheduleSleepTimer(minutes: value)
+                }
             }
         }
     }
@@ -586,8 +627,9 @@ struct NowPlayingView: View {
 
     @ViewBuilder
     private func lyricsContent(in size: CGSize) -> some View {
-        Group {
+        VStack(spacing: 8) {
             if model.hasLyrics {
+                lyricsToolbar
                 SyncedLyricsView(
                     model: model,
                     foreground: foreground,
@@ -614,6 +656,56 @@ struct NowPlayingView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .accessibilityIdentifier("player.lyrics.full")
         .transition(.opacity)
+    }
+
+    private var lyricsToolbar: some View {
+        let isPro = ProEntitlementStore.shared.isPro
+        return HStack(spacing: 10) {
+            if model.hasTranslation {
+                Button {
+                    guard isPro else { paywallFeature = .lyricsPro; return }
+                    showLyricTranslation.toggle()
+                } label: {
+                    Text("译")
+                        .font(.caption.weight(.bold))
+                        .foregroundStyle(isPro && showLyricTranslation ? foreground : foreground.opacity(0.55))
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 5)
+                        .background(foreground.opacity(isPro && showLyricTranslation ? 0.22 : 0.10), in: Capsule())
+                }
+            }
+
+            Button {
+                guard isPro else { paywallFeature = .lyricsPro; return }
+                let all = LyricFontScale.allCases
+                let current = LyricFontScale(rawValue: lyricFontScaleRaw) ?? .standard
+                let nextIndex = ((all.firstIndex(of: current) ?? 1) + 1) % all.count
+                lyricFontScaleRaw = all[nextIndex].rawValue
+            } label: {
+                Label("Aa", systemImage: "textformat.size")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(foreground.opacity(0.82))
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 5)
+                    .background(foreground.opacity(0.12), in: Capsule())
+            }
+
+            Spacer(minLength: 0)
+
+            Button {
+                guard isPro else { paywallFeature = .lyricsPro; return }
+                showLyricShare = true
+            } label: {
+                Label(isPro ? String(localized: "分享歌词卡片") : String(localized: "歌词卡片 · Pro"), systemImage: "square.and.arrow.up")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(foreground.opacity(0.88))
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 5)
+                    .background(foreground.opacity(0.14), in: Capsule())
+            }
+        }
+        .buttonStyle(.plain)
+        .padding(.top, 4)
     }
 
     private var trackIdentityBar: some View {
@@ -658,12 +750,24 @@ struct NowPlayingView: View {
                 Button {
                     showSkinPicker = true
                 } label: {
-                    Label("播放器外观（封面 / 黑胶 / iPod）", systemImage: "record.circle")
+                    Label("播放器外观（封面 / 黑胶 / iPod / 磁带机）", systemImage: "record.circle")
+                }
+                Button {
+                    showEqualizer = true
+                } label: {
+                    Label("均衡器与音效", systemImage: "slider.vertical.3")
                 }
                 Button {
                     showSleepTimer = true
                 } label: {
                     Label(model.sleepDeadline == nil ? String(localized: "定时暂停") : sleepTimerLabel, systemImage: "timer")
+                }
+                if model.hasLyrics && ProEntitlementStore.shared.isPro {
+                    Button {
+                        showLyricShare = true
+                    } label: {
+                        Label("制作歌词分享卡片", systemImage: "text.quote")
+                    }
                 }
                 if !model.hasLyrics {
                     Button {
@@ -691,8 +795,9 @@ struct NowPlayingView: View {
 
     private func artwork(side: CGFloat) -> some View {
         let clampedSide = max(140, side)
+        let activeMode: PlayerVisualMode = (visualMode.requiresPro && !ProEntitlementStore.shared.isPro) ? .cover : visualMode
         return Group {
-            switch visualMode {
+            switch activeMode {
             case .cover:
                 if model.state.currentTrack?.artworkReference != nil {
                     ArtworkView(path: model.state.currentTrack?.artworkReference, cornerRadius: 22)
@@ -719,12 +824,20 @@ struct NowPlayingView: View {
                         showSkinPicker = true
                     }
                 )
+            case .cassette:
+                CassettePlayerVisual(
+                    model: model,
+                    onLongPressArtwork: {
+                        UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+                        showSkinPicker = true
+                    }
+                )
             }
         }
         .frame(width: clampedSide, height: clampedSide)
         .contentShape(Rectangle())
         .onTapGesture {
-            if visualMode != .classic {
+            if activeMode != .classic {
                 switchContent(to: .lyrics)
             }
         }
@@ -732,8 +845,8 @@ struct NowPlayingView: View {
             UIImpactFeedbackGenerator(style: .medium).impactOccurred()
             showSkinPicker = true
         }
-        .accessibilityElement(children: visualMode == .classic ? .contain : .ignore)
-        .accessibilityLabel(Text(visualMode.title))
+        .accessibilityElement(children: activeMode == .classic ? .contain : .ignore)
+        .accessibilityLabel(Text(activeMode.title))
         .accessibilityIdentifier("player.artwork")
     }
 

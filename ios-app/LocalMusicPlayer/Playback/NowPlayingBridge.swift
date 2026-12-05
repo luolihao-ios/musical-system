@@ -23,6 +23,8 @@ protocol PlaybackControlling: AnyObject {
     func removeQueueItems(atOffsets: IndexSet) async throws
     func clearQueue() throws
     func refreshTrackMetadata(_ track: TrackSnapshot)
+    func setPlaybackRate(_ rate: Float)
+    func applyEqualizer(_ settings: EqualizerSettings)
     @discardableResult
     func observeState(
         _ observer: @escaping (PlaybackState) -> Void
@@ -33,6 +35,8 @@ protocol PlaybackControlling: AnyObject {
 extension PlaybackControlling {
     func refreshTrackMetadata(_ track: TrackSnapshot) {}
     func appendQueue(_ tracks: [TrackSnapshot]) {}
+    func setPlaybackRate(_ rate: Float) {}
+    func applyEqualizer(_ settings: EqualizerSettings) {}
 }
 
 struct SystemNowPlayingInfo: Equatable, Sendable {

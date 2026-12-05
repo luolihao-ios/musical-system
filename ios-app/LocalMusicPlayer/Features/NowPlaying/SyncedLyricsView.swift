@@ -1,5 +1,26 @@
 import SwiftUI
 
+enum LyricFontScale: String, CaseIterable, Identifiable, Sendable {
+    case small, standard, large, extraLarge
+    var id: String { rawValue }
+    var activeSize: CGFloat {
+        switch self {
+        case .small: 17
+        case .standard: 20
+        case .large: 23
+        case .extraLarge: 27
+        }
+    }
+    var inactiveSize: CGFloat {
+        switch self {
+        case .small: 14
+        case .standard: 16
+        case .large: 19
+        case .extraLarge: 22
+        }
+    }
+}
+
 private struct LyricRowMidYKey: PreferenceKey {
     static let defaultValue: [Int: CGFloat] = [:]
     static func reduce(value: inout [Int: CGFloat], nextValue: () -> [Int: CGFloat]) {
@@ -7,13 +28,21 @@ private struct LyricRowMidYKey: PreferenceKey {
     }
 }
 
+@MainActor
 struct SyncedLyricsView: View {
     @Bindable var model: NowPlayingModel
     var foreground: Color = .primary
     var onTapLyrics: (() -> Void)? = nil
+    @AppStorage("player.lyrics.showTranslation") private var showTranslation = true
+    @AppStorage("player.lyrics.fontScale") private var fontScaleRaw = LyricFontScale.standard.rawValue
     @State private var isUserBrowsing = false
     @State private var scrubbedIndex: Int?
     @State private var resumeFollowingTask: Task<Void, Never>?
+
+    private var fontScale: LyricFontScale {
+        guard ProEntitlementStore.shared.isPro else { return .standard }
+        return LyricFontScale(rawValue: fontScaleRaw) ?? .standard
+    }
 
     private var activePreviewIndex: Int? {
         if isUserBrowsing {
@@ -35,18 +64,28 @@ struct SyncedLyricsView: View {
                             ) { entry in
                                 let isPlayingLine = entry.offset == model.currentLyricIndex
                                 let isScrubTarget = isUserBrowsing && entry.offset == activePreviewIndex
-                                Text(
-                                    entry.element.text.isEmpty
-                                        ? " "
-                                        : entry.element.text
-                                )
-                                .font(
-                                    isPlayingLine
-                                        ? .title3.weight(.bold)
-                                        : isScrubTarget
-                                            ? .title3.weight(.semibold)
-                                            : .body
-                                )
+                                VStack(spacing: 4) {
+                                    Text(
+                                        entry.element.text.isEmpty
+                                            ? " "
+                                            : entry.element.text
+                                    )
+                                    .font(
+                                        isPlayingLine
+                                            ? .system(size: fontScale.activeSize, weight: .bold)
+                                            : isScrubTarget
+                                                ? .system(size: fontScale.activeSize, weight: .semibold)
+                                                : .system(size: fontScale.inactiveSize)
+                                    )
+                                    if showTranslation,
+                                       ProEntitlementStore.shared.isPro,
+                                       let translation = entry.element.translation,
+                                       !translation.isEmpty {
+                                        Text(translation)
+                                            .font(.system(size: max(12, fontScale.inactiveSize - 2)))
+                                            .foregroundStyle(foreground.opacity(isPlayingLine ? 0.78 : 0.35))
+                                    }
+                                }
                                 .foregroundStyle(
                                     foreground.opacity(
                                         isPlayingLine ? 1.0 : (isScrubTarget ? 0.95 : 0.40)

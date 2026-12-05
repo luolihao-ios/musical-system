@@ -34,47 +34,68 @@ struct PlayerAppearanceSheet: View {
     }
 }
 
+@MainActor
 struct PlayerSkinCardsRow: View {
     @Binding var visualMode: PlayerVisualMode
     var onSelect: (() -> Void)? = nil
+    @Bindable var proStore: ProEntitlementStore = .shared
+    @State private var showPaywall = false
 
     var body: some View {
-        HStack(spacing: 12) {
-            ForEach(PlayerVisualMode.allCases) { mode in
-                let selected = visualMode == mode
-                Button {
-                    withAnimation(.easeInOut(duration: 0.2)) {
-                        visualMode = mode
-                    }
-                    onSelect?()
-                } label: {
-                    VStack(spacing: 10) {
-                        previewGraphic(for: mode)
-                            .frame(height: 112)
-                            .frame(maxWidth: .infinity)
-                            .background(Color(uiColor: .secondarySystemBackground), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-                            .overlay {
-                                RoundedRectangle(cornerRadius: 16, style: .continuous)
-                                    .stroke(selected ? PlayerTheme.accent : Color.clear, lineWidth: 2.5)
-                            }
-                            .overlay(alignment: .topTrailing) {
-                                if selected {
-                                    Image(systemName: "checkmark.circle.fill")
-                                        .font(.body)
-                                        .foregroundStyle(PlayerTheme.accent)
-                                        .background(Color.white, in: Circle())
-                                        .padding(6)
+        ScrollView(.horizontal) {
+            HStack(spacing: 12) {
+                ForEach(PlayerVisualMode.allCases) { mode in
+                    let isLocked = mode.requiresPro && !proStore.isPro
+                    let selected = visualMode == mode && !isLocked
+                    Button {
+                        if isLocked {
+                            showPaywall = true
+                            return
+                        }
+                        withAnimation(.easeInOut(duration: 0.2)) {
+                            visualMode = mode
+                        }
+                        onSelect?()
+                    } label: {
+                        VStack(spacing: 10) {
+                            previewGraphic(for: mode)
+                                .frame(width: 96, height: 112)
+                                .background(Color(uiColor: .secondarySystemBackground), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                                .overlay {
+                                    RoundedRectangle(cornerRadius: 16, style: .continuous)
+                                        .stroke(selected ? PlayerTheme.accent : Color.clear, lineWidth: 2.5)
                                 }
-                            }
+                                .overlay(alignment: .topTrailing) {
+                                    if selected {
+                                        Image(systemName: "checkmark.circle.fill")
+                                            .font(.body)
+                                            .foregroundStyle(PlayerTheme.accent)
+                                            .background(Color.white, in: Circle())
+                                            .padding(6)
+                                    } else if isLocked {
+                                        Text("PRO")
+                                            .font(.system(size: 9, weight: .bold))
+                                            .foregroundStyle(.white)
+                                            .padding(.horizontal, 6)
+                                            .padding(.vertical, 2)
+                                            .background(PlayerTheme.accent, in: Capsule())
+                                            .padding(6)
+                                    }
+                                }
 
-                        Text(mode.title)
-                            .font(.caption.weight(selected ? .bold : .medium))
-                            .foregroundStyle(selected ? PlayerTheme.accent : .primary)
+                            Text(mode.title)
+                                .font(.caption.weight(selected ? .bold : .medium))
+                                .foregroundStyle(selected ? PlayerTheme.accent : .primary)
+                        }
                     }
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("player.skin.\(mode.rawValue)")
                 }
-                .buttonStyle(.plain)
-                .accessibilityIdentifier("player.skin.\(mode.rawValue)")
             }
+        }
+        .scrollIndicators(.hidden)
+        .sheet(isPresented: $showPaywall) {
+            ProPaywallView(highlightedFeature: .premiumSkins, store: proStore)
         }
     }
 
@@ -144,6 +165,21 @@ struct PlayerSkinCardsRow: View {
             .padding(.horizontal, 10)
             .padding(.vertical, 8)
             .background(Color(red: 0.80, green: 0.82, blue: 0.85), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        case .cassette:
+            VStack(spacing: 7) {
+                RoundedRectangle(cornerRadius: 4, style: .continuous)
+                    .fill(Color(red: 0.96, green: 0.93, blue: 0.86))
+                    .frame(width: 56, height: 14)
+                HStack(spacing: 12) {
+                    Circle().fill(.white).frame(width: 16, height: 16)
+                    Circle().fill(.white).frame(width: 16, height: 16)
+                }
+                .padding(.horizontal, 8)
+                .padding(.vertical, 5)
+                .background(Color.black.opacity(0.45), in: RoundedRectangle(cornerRadius: 6))
+            }
+            .padding(10)
+            .background(Color(red: 0.20, green: 0.21, blue: 0.24), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
         }
     }
 }

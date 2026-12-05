@@ -12,6 +12,9 @@ struct AppShellView: View {
     @State private var didCheckStore = false
     @State private var selectedTab = 0
     @State private var discovery: DiscoveryModel
+    @State private var showPaywall = false
+    @State private var showEqualizer = false
+    @State private var cachedLyricsCount = 0
 
     init(container: AppContainer, initialOnlineResults: [CatalogTrack] = []) {
         self.container = container
@@ -39,6 +42,10 @@ struct AppShellView: View {
             isVisible: container.nowPlayingModel.state.currentTrack != nil,
             dismiss: {}
         ) { tabs }
+        .onAppear {
+            ProEntitlementStore.shared.start()
+            cachedLyricsCount = LyricsCacheStore.shared.cachedTrackCount
+        }
         .onChange(of: scenePhase) { _, phase in
             if phase != .active { try? container.playback.persistCurrentState() }
             else { container.nowPlayingModel.expireSleepTimer() }
@@ -52,6 +59,45 @@ struct AppShellView: View {
         .onReceive(NotificationCenter.default.publisher(for: .libraryFavoritesChanged)) { _ in
             try? container.libraryModel.reload()
         }
+        .sheet(isPresented: $showPaywall) {
+            ProPaywallView()
+        }
+        .sheet(isPresented: $showEqualizer) {
+            EqualizerSheetView { settings in
+                container.nowPlayingModel.applyEqualizer(settings)
+            }
+        }
+    }
+
+    private var proBanner: some View {
+        let isPro = ProEntitlementStore.shared.isPro
+        return Button {
+            showPaywall = true
+        } label: {
+            HStack(spacing: 14) {
+                Image(systemName: isPro ? "checkmark.seal.fill" : "crown.fill")
+                    .font(.title2)
+                    .foregroundStyle(.white)
+                    .frame(width: 44, height: 44)
+                    .background(PlayerTheme.accent, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(isPro ? String(localized: "爱乐之城 Pro · 终身版已激活") : String(localized: "升级爱乐之城 Pro 终身版"))
+                        .font(.headline)
+                        .foregroundStyle(.primary)
+                    Text(isPro ? String(localized: "全部均衡器、皮肤与歌词高级功能已解锁") : String(localized: "一次买断，解锁均衡器、磁带机、歌词卡片与无限歌单"))
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(2)
+                }
+                Spacer(minLength: 0)
+                Image(systemName: "chevron.right")
+                    .font(.caption.bold())
+                    .foregroundStyle(.secondary)
+            }
+            .padding(.vertical, 4)
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("personal.proBanner")
     }
 
     private var tabs: some View {
@@ -74,40 +120,53 @@ struct AppShellView: View {
 
             NavigationStack {
                 List {
-                    NavigationLink {
-                        LibraryView(model: container.libraryModel, personalLibrary: true, title: "我的音乐")
-                    } label: {
-                        Label("我的音乐", systemImage: "music.note.list")
+                    Section {
+                        proBanner
                     }
-                    NavigationLink {
-                        FavoritesView(model: container.libraryModel)
-                    } label: {
-                        Label("收藏", systemImage: "heart.fill")
+                    Section {
+                        NavigationLink {
+                            LibraryView(model: container.libraryModel, personalLibrary: true, title: "我的音乐")
+                        } label: {
+                            Label("我的音乐", systemImage: "music.note.list")
+                        }
+                        NavigationLink {
+                            FavoritesView(model: container.libraryModel)
+                        } label: {
+                            Label("收藏", systemImage: "heart.fill")
+                        }
+                        NavigationLink {
+                            PlaylistsView(model: container.playlistsModel)
+                        } label: {
+                            Label("歌单", systemImage: "text.badge.plus")
+                        }
+                        NavigationLink {
+                            let recent = (container.libraryModel.recentlyPlayed + OnlineHistoryStore.shared.recentlyPlayed)
+                                .sorted { ($0.lastPlayedAt ?? .distantPast) > ($1.lastPlayedAt ?? .distantPast) }
+                            LibraryTracksView(title: String(localized: "最近播放"),
+                                              tracks: recent, model: container.libraryModel)
+                        } label: {
+                            Label("最近播放", systemImage: "clock.arrow.circlepath")
+                        }
                     }
-                    NavigationLink {
-                        PlaylistsView(model: container.playlistsModel)
-                    } label: {
-                        Label("歌单", systemImage: "text.badge.plus")
+                    Section {
+                        Button {
+                            showEqualizer = true
+                        } label: {
+                            Label("均衡器与音效", systemImage: "slider.vertical.3")
+                        }
+                        .foregroundStyle(.primary)
+                        NavigationLink {
+                            PlayerPersonalizationView()
+                        } label: {
+                            Label("主题与个性化", systemImage: "paintpalette")
+                        }
+                        NavigationLink {
+                            settings
+                        } label: {
+                            Label("设置", systemImage: "gearshape")
+                        }
+                        .accessibilityIdentifier("personal.settings")
                     }
-                    NavigationLink {
-                        let recent = (container.libraryModel.recentlyPlayed + OnlineHistoryStore.shared.recentlyPlayed)
-                            .sorted { ($0.lastPlayedAt ?? .distantPast) > ($1.lastPlayedAt ?? .distantPast) }
-                        LibraryTracksView(title: String(localized: "最近播放"),
-                                          tracks: recent, model: container.libraryModel)
-                    } label: {
-                        Label("最近播放", systemImage: "clock.arrow.circlepath")
-                    }
-                    NavigationLink {
-                        PlayerPersonalizationView()
-                    } label: {
-                        Label("主题与个性化", systemImage: "paintpalette")
-                    }
-                    NavigationLink {
-                        settings
-                    } label: {
-                        Label("设置", systemImage: "gearshape")
-                    }
-                    .accessibilityIdentifier("personal.settings")
                 }
                 .navigationTitle("我的")
                 .scrollContentBackground(.hidden)
@@ -123,57 +182,88 @@ struct AppShellView: View {
 
     private var settings: some View {
         List {
-                    Section("播放") {
-                        LabeledContent("来源", value: String(localized: "本地文件与开放许可音乐"))
-                        LabeledContent("后台播放", value: String(localized: "已启用"))
+            Section("播放") {
+                LabeledContent("来源", value: String(localized: "本地文件与开放许可音乐"))
+                LabeledContent("后台播放", value: String(localized: "已启用"))
+            }
+            Section("格式") {
+                Text("MP3 · M4A/AAC · FLAC · WAV · AIFF")
+                Text("iOS 版不支持 OGG")
+                    .foregroundStyle(.secondary)
+            }
+            Section("歌词与封面") {
+                NavigationLink("封面搜索设置") {
+                    CoverSearchSettingsView(library: container.libraryModel)
+                }
+                LabeledContent("已缓存歌词", value: String(format: NSLocalizedString("%lld 首", comment: ""), Int64(cachedLyricsCount)))
+                Button("清空歌词缓存") {
+                    LyricsCacheStore.shared.clearCache()
+                    cachedLyricsCount = 0
+                    ToastCenter.shared.show(String(localized: "歌词缓存已清空"), systemImage: "trash")
+                }
+            }
+            Section("爱乐之城 Pro") {
+                LabeledContent(
+                    "当前状态",
+                    value: ProEntitlementStore.shared.isPro
+                        ? String(localized: "终身版已激活")
+                        : String(localized: "免费版")
+                )
+                Button(ProEntitlementStore.shared.isPro ? String(localized: "查看 Pro 权益") : String(localized: "升级爱乐之城 Pro 终身版")) {
+                    showPaywall = true
+                }
+                Button("恢复购买") {
+                    Task {
+                        let restored = await ProEntitlementStore.shared.restorePurchases()
+                        ToastCenter.shared.show(
+                            restored ? String(localized: "已恢复爱乐之城 Pro 终身版权限") : String(localized: "未查询到当前账号的买断记录"),
+                            systemImage: restored ? "checkmark.seal.fill" : "info.circle"
+                        )
                     }
-                    Section("格式") {
-                        Text("MP3 · M4A/AAC · FLAC · WAV · AIFF")
-                        Text("iOS 版不支持 OGG")
-                            .foregroundStyle(.secondary)
+                }
+            }
+            Section("隐私") {
+                Text("联网用于在线音乐搜索、后台补全封面、主动查找歌词和版本检查，不上传音乐文件。")
+            }
+            Section("关于") {
+                ShareLink(item: PlayerInteractionDiagnostics.fileURL) {
+                    Label("导出播放器诊断日志", systemImage: "square.and.arrow.up")
+                }
+                ShareLink(item: CrashExceptionDiagnostics.fileURL) {
+                    Label("导出异常堆栈（若已记录）", systemImage: "doc.text.magnifyingglass")
+                }
+                Button {
+                    if let url = storeUpdate?.storeURL {
+                        UIApplication.shared.open(url)
                     }
-                    Section("隐私") {
-                        Text("联网用于在线音乐搜索、后台补全封面、主动查找歌词和版本检查，不上传音乐文件。")
-                        NavigationLink("封面搜索设置") {
-                            CoverSearchSettingsView(library: container.libraryModel)
-                        }
-                    }
-                    Section("关于") {
-                        ShareLink(item: PlayerInteractionDiagnostics.fileURL) {
-                            Label("导出播放器诊断日志", systemImage: "square.and.arrow.up")
-                        }
-                        ShareLink(item: CrashExceptionDiagnostics.fileURL) {
-                            Label("导出异常堆栈（若已记录）", systemImage: "doc.text.magnifyingglass")
-                        }
-                        Button {
-                            if let url = storeUpdate?.storeURL {
-                                UIApplication.shared.open(url)
-                            }
-                        } label: {
-                            HStack {
-                                Text("版本")
-                                Spacer()
-                                Text("\(currentVersion) (\(Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "?"))")
-                                if let storeUpdate, AppStoreUpdate.isNewer(storeVersion: storeUpdate.storeVersion, than: currentVersion) {
-                                    Image(systemName: "arrow.down.app")
-                                        .foregroundStyle(PlayerTheme.accent)
-                                }
-                            }
-                        }
-                        .foregroundStyle(Color.primary)
-                        Button("去 App Store 评分") {
-                            SKStoreReviewController.requestReview()
+                } label: {
+                    HStack {
+                        Text("版本")
+                        Spacer()
+                        Text("\(currentVersion) (\(Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "?"))")
+                        if let storeUpdate, AppStoreUpdate.isNewer(storeVersion: storeUpdate.storeVersion, than: currentVersion) {
+                            Image(systemName: "arrow.down.app")
+                                .foregroundStyle(PlayerTheme.accent)
                         }
                     }
                 }
-                .navigationTitle("设置")
-                .scrollContentBackground(.hidden)
-                .background(RefreshBackdrop())
-                .safeAreaInset(edge: .bottom) { Color.clear.frame(height: 72) }
-                .task {
-                    guard !didCheckStore else { return }
-                    didCheckStore = true
-                    storeUpdate = await AppStoreUpdate.lookup(bundleIdentifier: AppIdentity.bundleIdentifier)
+                .foregroundStyle(Color.primary)
+                Button("去 App Store 评分") {
+                    SKStoreReviewController.requestReview()
                 }
+            }
+        }
+        .navigationTitle("设置")
+        .scrollContentBackground(.hidden)
+        .background(RefreshBackdrop())
+        .safeAreaInset(edge: .bottom) { Color.clear.frame(height: 72) }
+        .onAppear {
+            cachedLyricsCount = LyricsCacheStore.shared.cachedTrackCount
+        }
+        .task {
+            guard !didCheckStore else { return }
+            didCheckStore = true
+            storeUpdate = await AppStoreUpdate.lookup(bundleIdentifier: AppIdentity.bundleIdentifier)
+        }
     }
 }

@@ -14,8 +14,8 @@ class ReleaseMetadataTests(unittest.TestCase):
 
         self.assertEqual(info["CFBundleDisplayName"], "爱乐之城")
         self.assertFalse(info["ITSAppUsesNonExemptEncryption"])
-        self.assertIn('MARKETING_VERSION: "0.2.3"', project)
-        self.assertIn('CURRENT_PROJECT_VERSION: "61"', project)
+        self.assertIn('MARKETING_VERSION: "0.2.4"', project)
+        self.assertIn('CURRENT_PROJECT_VERSION: "62"', project)
 
     def test_upload_version_exceeds_last_apple_approved_version(self) -> None:
         project = (IOS_ROOT / "project.yml").read_text(encoding="utf-8")
@@ -23,8 +23,8 @@ class ReleaseMetadataTests(unittest.TestCase):
         self.assertIsNotNone(version)
         parts = tuple(int(part) for part in version.group(1).split("."))
         normalized = parts + (0,) * (3 - len(parts))
-        # 本轮只读回查显示 0.2.2 已发布。
-        self.assertGreater(normalized, (0, 2, 2), "已批准版本不能继续接收构建，须提高营销版本")
+        # 本轮只读回查显示 0.2.3 已发布。
+        self.assertGreater(normalized, (0, 2, 3), "已批准版本不能继续接收构建，须提高营销版本")
 
     def test_app_store_workflow_uses_macos_base64_decode_syntax(self) -> None:
         workflow = (IOS_ROOT.parent / ".github" / "workflows" / "ios-app-store.yml").read_text(

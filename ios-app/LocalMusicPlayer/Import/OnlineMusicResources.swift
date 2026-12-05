@@ -6,8 +6,27 @@ struct MusicResourceQuery: Sendable {
     let artist: String
     let album: String
     let duration: Double
+    let trackID: String?
+
+    init(
+        title: String,
+        artist: String,
+        album: String,
+        duration: Double,
+        trackID: String? = nil
+    ) {
+        self.title = title
+        self.artist = artist
+        self.album = album
+        self.duration = duration
+        self.trackID = trackID
+    }
 }
-struct MusicResourceResult: Sendable { var lyrics: String?; var cover: Data? }
+struct MusicResourceResult: Sendable {
+    var lyrics: String?
+    var translatedLyrics: String?
+    var cover: Data?
+}
 protocol MusicResourceSearching: Sendable {
     func search(_ query: MusicResourceQuery, lyrics: Bool, cover: Bool) async -> MusicResourceResult
 }
@@ -21,10 +40,43 @@ actor OnlineMusicResources: MusicResourceSearching {
         value.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: Locale(identifier: "en_US_POSIX"))
             .components(separatedBy: CharacterSet.alphanumerics.inverted).joined()
     }
+    static func extractNetEaseSongID(from trackID: String?) -> String? {
+        guard let trackID, !trackID.isEmpty else { return nil }
+        let raw: String
+        if trackID.hasPrefix("online-preview-netease-") {
+            raw = String(trackID.dropFirst("online-preview-netease-".count))
+        } else if trackID.hasPrefix("netease-") {
+            raw = String(trackID.dropFirst("netease-".count))
+        } else {
+            return nil
+        }
+        guard !raw.isEmpty, raw.unicodeScalars.allSatisfy({ (48...57).contains($0.value) }) else {
+            return nil
+        }
+        return raw
+    }
+
     static func matches(_ query: MusicResourceQuery, title: String, artist: String, duration: Double?) -> Bool {
         guard titlesEquivalent(title, query.title) else { return false }
-        if query.artist.isEmpty { guard query.duration > 0, duration != nil else { return false } }
-        else if normalized(artist) != normalized(query.artist) { return false }
+        let fold: (String) -> String = {
+            let simplified = $0.applyingTransform(StringTransform("Traditional-Simplified"), reverse: false) ?? $0
+            return normalized(simplified)
+        }
+        if query.artist.isEmpty {
+            guard query.duration > 0, duration != nil else { return false }
+        } else {
+            let expectedArtist = fold(CoverQueryPolicy.primaryArtist(query.artist).isEmpty ? query.artist : CoverQueryPolicy.primaryArtist(query.artist))
+            let candidateArtists = artist
+                .components(separatedBy: CharacterSet(charactersIn: ",，、;&／/"))
+                .map(fold)
+                .filter { !$0.isEmpty }
+            let wholeArtist = fold(artist)
+            let artistMatched = !expectedArtist.isEmpty && (
+                wholeArtist == expectedArtist
+                || candidateArtists.contains(expectedArtist)
+            )
+            if !artistMatched { return false }
+        }
         if query.duration > 0, let duration { return abs(query.duration - duration) <= 3 }
         return true
     }
@@ -48,19 +100,30 @@ actor OnlineMusicResources: MusicResourceSearching {
         guard !query.title.isEmpty else { return result }
         log("Lookup started: title=\(query.title); artist=\(query.artist); lyrics=\(lyrics); cover=\(cover)")
         if lyrics {
-            do {
-                var parameters = ["track_name": query.title]
-                if !query.artist.isEmpty { parameters["artist_name"] = query.artist }
-                let data = try await get("https://lrclib.net/api/search", parameters)
-                let candidates = try JSONDecoder().decode([LyricCandidate].self, from: data)
-                let matches = candidates.filter { Self.matchesLookup(query, title: $0.trackName, artist: $0.artistName, duration: $0.duration) }
-                if (query.artist.isEmpty ? Set(matches.map { Self.normalized($0.artistName) }).count == 1 : true), let match = matches.first {
-                    result.lyrics = match.syncedLyrics?.isEmpty == false ? match.syncedLyrics : match.plainLyrics
-                }
-                log("Lyrics lookup finished; found=\(result.lyrics != nil)")
-            } catch { log("Lyrics lookup unavailable: \(error.localizedDescription)") }
+            if let netEaseID = Self.extractNetEaseSongID(from: query.trackID),
+               let pair = try? await fetchNetEaseLyricsByID(netEaseID) {
+                result.lyrics = pair.primary
+                result.translatedLyrics = pair.translated
+                log("Direct NetEase lyrics lookup finished; id=\(netEaseID) found=true")
+            }
             if result.lyrics == nil {
-                result.lyrics = try? await searchNetEaseLyrics(query)
+                do {
+                    var parameters = ["track_name": query.title]
+                    if !query.artist.isEmpty { parameters["artist_name"] = query.artist }
+                    let data = try await get("https://lrclib.net/api/search", parameters)
+                    let candidates = try JSONDecoder().decode([LyricCandidate].self, from: data)
+                    let matches = candidates.filter { Self.matchesLookup(query, title: $0.trackName, artist: $0.artistName, duration: $0.duration) }
+                    if (query.artist.isEmpty ? Set(matches.map { Self.normalized($0.artistName) }).count == 1 : true), let match = matches.first {
+                        result.lyrics = match.syncedLyrics?.isEmpty == false ? match.syncedLyrics : match.plainLyrics
+                    }
+                    log("Lyrics lookup finished; found=\(result.lyrics != nil)")
+                } catch { log("Lyrics lookup unavailable: \(error.localizedDescription)") }
+            }
+            if result.lyrics == nil {
+                if let pair = try? await searchNetEaseLyrics(query) {
+                    result.lyrics = pair.primary
+                    result.translatedLyrics = pair.translated
+                }
                 log("NetEase lyrics fallback finished; found=\(result.lyrics != nil)")
             }
         }
@@ -134,21 +197,38 @@ actor OnlineMusicResources: MusicResourceSearching {
         return nil
     }
 
-    private func searchNetEaseLyrics(_ query: MusicResourceQuery) async throws -> String? {
-        let term = [query.title, query.artist].filter { !$0.isEmpty }.joined(separator: " ")
+    private func fetchNetEaseLyricsByID(_ id: String) async throws -> (primary: String, translated: String?)? {
+        let lyricData = try await get("https://music.163.com/api/song/lyric", ["id": id, "lv": "-1", "kv": "-1", "tv": "-1"])
+        guard let lyricRoot = try JSONSerialization.jsonObject(with: lyricData) as? [String: Any] else { return nil }
+        let lrc = (lyricRoot["lrc"] as? [String: Any])?["lyric"] as? String
+        let romalrc = (lyricRoot["romalrc"] as? [String: Any])?["lyric"] as? String
+        let tlyric = (lyricRoot["tlyric"] as? [String: Any])?["lyric"] as? String
+        let primary = [lrc, romalrc]
+            .compactMap { $0?.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .first { !$0.isEmpty }
+        guard let primary else { return nil }
+        let translated = tlyric.flatMap { value -> String? in
+            let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
+            return trimmed.isEmpty ? nil : trimmed
+        }
+        return (primary, translated)
+    }
+
+    private func searchNetEaseLyrics(_ query: MusicResourceQuery) async throws -> (primary: String, translated: String?)? {
+        let term = [CoverQueryPolicy.cleanedTitle(query.title), CoverQueryPolicy.primaryArtist(query.artist)]
+            .filter { !$0.isEmpty }
+            .joined(separator: " ")
         let searchData = try await get("https://music.163.com/api/search/get", ["s": term, "type": "1", "limit": "10"])
         guard let root = try JSONSerialization.jsonObject(with: searchData) as? [String: Any],
               let result = root["result"] as? [String: Any],
               let songs = result["songs"] as? [[String: Any]] else { return nil }
         for song in songs {
             let title = song["name"] as? String ?? ""
-            let artists = (song["artists"] as? [[String: Any]] ?? []).compactMap { $0["name"] as? String }.joined()
+            let artists = (song["artists"] as? [[String: Any]] ?? []).compactMap { $0["name"] as? String }.joined(separator: ",")
             let duration = (song["duration"] as? Double).map { $0 / 1000 } ?? (song["duration"] as? Int).map { Double($0) / 1000 }
             guard Self.matchesLookup(query, title: title, artist: artists, duration: duration), let id = song["id"] else { continue }
-            let lyricData = try await get("https://music.163.com/api/song/lyric", ["id": "\(id)", "lv": "-1", "kv": "-1", "tv": "-1"])
-            guard let lyricRoot = try JSONSerialization.jsonObject(with: lyricData) as? [String: Any] else { continue }
-            for key in ["lrc", "tlyric", "romalrc"] {
-                if let value = lyricRoot[key] as? [String: Any], let lyric = value["lyric"] as? String, !lyric.isEmpty { return lyric }
+            if let pair = try await fetchNetEaseLyricsByID("\(id)") {
+                return pair
             }
         }
         return nil

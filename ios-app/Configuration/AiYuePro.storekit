@@ -1,0 +1,39 @@
+{
+  "identifier" : "E4A1B2C3-9012-4F55-8A11-AA22BB33CC44",
+  "nonRenewingSubscriptions" : [],
+  "products" : [
+    {
+      "displayPrice" : "9.99",
+      "familyShareable" : true,
+      "internalID" : "6806107399",
+      "localizations" : [
+        {
+          "description" : "Unlock 10-band EQ & speed control, retro Cassette skin & themes, Lyrics Pro cards, and unlimited playlists forever.",
+          "displayName" : "AiYue Pro Lifetime",
+          "locale" : "en_US"
+        },
+        {
+          "description" : "一次买断永久解锁 10 段均衡器与倍速、复古磁带机皮肤与主题配色、双语歌词卡片及无限歌单。",
+          "displayName" : "爱乐之城 Pro 终身版",
+          "locale" : "zh_Hans"
+        }
+      ],
+      "productID" : "com.luolihao.musicalsystem.pro.lifetime",
+      "referenceName" : "AiYue Pro Lifetime",
+      "type" : "NonConsumable"
+    }
+  ],
+  "settings" : {
+    "_applicationInternalID" : "6806107359",
+    "_developerTeamID" : "",
+    "_failTransactionsEnabled" : false,
+    "_locale" : "zh_Hans",
+    "_storefront" : "CHN",
+    "_storeKitErrors" : []
+  },
+  "subscriptionGroups" : [],
+  "version" : {
+    "major" : 3,
+    "minor" : 0
+  }
+}

@@ -80,6 +80,38 @@ final class OnlineCatalogTests: XCTestCase {
         XCTAssertEqual(document.identifier, "archive-1")
         XCTAssertEqual(document.licenseurl, "https://creativecommons.org/licenses/by/4.0/")
     }
+
+    func testPrioritizePlayableRanksFullTracksBeforeShortPreviewsAndIsolatesArtworkByArtist() {
+        let streamURL = URL(string: "https://example.org/audio.mp3")!
+        let artA = URL(string: "https://example.org/art-a.jpg")!
+        let vipClip = CatalogTrack(
+            id: "netease-1",
+            title: "晴天",
+            artist: "歌手A",
+            audioURL: streamURL,
+            license: .unknown,
+            provider: "网易云音乐",
+            previewURL: streamURL,
+            artworkURL: artA,
+            isShortPreviewOverride: true
+        )
+        let fullDifferentArtist = CatalogTrack(
+            id: "qq-2",
+            title: "晴天",
+            artist: "歌手B",
+            audioURL: streamURL,
+            license: .unknown,
+            provider: "QQ音乐",
+            previewURL: streamURL,
+            artworkURL: nil,
+            isShortPreviewOverride: false
+        )
+        let ordered = OnlineCatalog.prioritizePlayable([vipClip, fullDifferentArtist])
+        XCTAssertEqual(ordered.map(\.id), ["qq-2", "netease-1"])
+        XCTAssertNil(ordered.first?.artworkURL, "同名不同歌手的搜索结果不能互相借用封面")
+        XCTAssertTrue(vipClip.previewSnapshot()?.isShortPreview ?? false)
+        XCTAssertFalse(fullDifferentArtist.previewSnapshot()?.isShortPreview ?? true)
+    }
 }
 
 private final class SearchFallbackProtocol: URLProtocol, @unchecked Sendable {

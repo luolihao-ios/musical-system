@@ -77,4 +77,28 @@ enum LRCParser {
         }
         return result
     }
+
+    static func merge(primary: [LyricLine], translation: [LyricLine]) -> [LyricLine] {
+        guard !primary.isEmpty, !translation.isEmpty else { return primary }
+        return primary.map { line in
+            guard line.timestamp.isFinite else { return line }
+            let trimmedOriginal = line.text.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !trimmedOriginal.isEmpty else { return line }
+            var bestMatch: LyricLine?
+            var bestDelta = Double.greatestFiniteMagnitude
+            for candidate in translation where candidate.timestamp.isFinite {
+                let candidateText = candidate.text.trimmingCharacters(in: .whitespacesAndNewlines)
+                guard !candidateText.isEmpty, candidateText != trimmedOriginal else { continue }
+                let delta = abs(candidate.timestamp - line.timestamp)
+                if delta <= 0.45 && delta < bestDelta {
+                    bestDelta = delta
+                    bestMatch = candidate
+                }
+            }
+            guard let matchedText = bestMatch?.text.trimmingCharacters(in: .whitespacesAndNewlines) else {
+                return line
+            }
+            return LyricLine(id: line.id, timestamp: line.timestamp, text: line.text, translation: matchedText)
+        }
+    }
 }

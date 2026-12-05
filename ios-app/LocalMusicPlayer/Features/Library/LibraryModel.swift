@@ -622,6 +622,24 @@ final class LibraryModel {
         scheduleMissingCoverSearch()
     }
 
+    func rematchDownloadedCovers() {
+        guard coverTask == nil else { return }
+        do {
+            let tracks = try store.tracks()
+            var changed = false
+            for track in tracks where CoverSearchHistory.origin(of: track) == .downloaded {
+                track.artworkOriginRaw = CoverArtworkOrigin.generated.rawValue
+                try store.saveCoverHistory(.pending, track: track)
+                try store.upsert(track)
+                changed = true
+            }
+            if changed {
+                try reload()
+            }
+        } catch { errorMessage = error.localizedDescription; return }
+        scheduleMissingCoverSearch()
+    }
+
     private func scheduleCoverRetry() {
         let next = (try? store.tracks())?.filter { $0.isAvailable && CoverSearchHistory.origin(of: $0) == .generated }
             .compactMap { CoverSearchHistory.read($0)?.retryAfter }.filter { $0 > Date() }.min()

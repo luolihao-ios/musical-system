@@ -8,9 +8,24 @@ struct DiscoveryView: View {
     @State private var previewError: String?
     @State private var selectedShelf: DiscoveryShelf?
     @State private var selectedGroup: DiscoveryGroup?
+    @State private var selectedCategory: DiscoveryCategory?
     @State private var showSearch = false
 
     private let mint = PlayerTheme.accent.opacity(0.13)
+
+    private var categories: [DiscoveryCategory] {
+        DiscoveryCategory.presets(for: .init(locale: .current))
+    }
+
+    private var recentTracks: [TrackSnapshot] {
+        let combined = library.recentlyPlayed + OnlineHistoryStore.shared.recentlyPlayed
+        var seen = Set<String>()
+        return combined
+            .filter { $0.isAvailable && seen.insert($0.id).inserted }
+            .sorted { ($0.lastPlayedAt ?? .distantPast) > ($1.lastPlayedAt ?? .distantPast) }
+            .prefix(10)
+            .map { $0 }
+    }
 
     private var pagedRecommendations: [[CatalogTrack]] {
         let items = Array(recommendations.tracks.dropFirst())
@@ -22,20 +37,24 @@ struct DiscoveryView: View {
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 24) {
+            VStack(alignment: .leading, spacing: 22) {
                 header
                     .zIndex(2)
+                categoryPillsBar
                 if let featured = recommendations.tracks.first {
                     featuredCard(featured)
                     if !recommendations.shelves.isEmpty {
                         shortcuts
                     }
+                    if !recentTracks.isEmpty {
+                        recentPlayedSection
+                    }
                     if !pagedRecommendations.isEmpty {
                         everyoneListeningSection
                     }
                     if !recommendations.shelves.isEmpty {
-                        ForEach(recommendations.shelves.filter { $0.id == "mixes" || $0.id == "albums" }) { shelf in
-                            shelfRow(shelf)
+                        ForEach(recommendations.shelves) { shelf in
+                            shelfSection(shelf)
                         }
                     }
                     if recommendations.isUnavailable {
@@ -98,6 +117,9 @@ struct DiscoveryView: View {
         .navigationDestination(item: $selectedGroup) { group in
             groupTracks(group)
         }
+        .navigationDestination(item: $selectedCategory) { category in
+            CategoryTracksView(category: category, library: library)
+        }
         .navigationDestination(isPresented: $showSearch) {
             OnlineCatalogSearchView(
                 model: library,
@@ -126,6 +148,74 @@ struct DiscoveryView: View {
             .contentShape(Circle())
             .accessibilityLabel("搜索")
             .accessibilityIdentifier("discovery.search")
+        }
+    }
+
+    private var categoryPillsBar: some View {
+        ScrollView(.horizontal) {
+            HStack(spacing: 10) {
+                ForEach(categories) { category in
+                    Button {
+                        selectedCategory = category
+                    } label: {
+                        Label(category.title, systemImage: category.systemImage)
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(.primary)
+                            .padding(.horizontal, 14)
+                            .padding(.vertical, 9)
+                            .background(.regularMaterial, in: Capsule())
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+        }
+        .scrollIndicators(.hidden)
+    }
+
+    private var recentPlayedSection: some View {
+        let queue = recentTracks
+        return VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                Text("最近常听").font(.title3.bold())
+                Spacer()
+                Text("\(queue.count) 首").font(.caption).foregroundStyle(.secondary)
+            }
+            ScrollView(.horizontal) {
+                HStack(spacing: 12) {
+                    ForEach(queue) { track in
+                        Button {
+                            NotificationCenter.default.post(name: .openNowPlayingPanel, object: nil)
+                            Task {
+                                if track.sourceKind == .onlinePreview {
+                                    await library.playOnlineHistoryTrack(track, in: queue)
+                                } else {
+                                    try? await library.play(track, in: queue)
+                                }
+                            }
+                        } label: {
+                            HStack(spacing: 10) {
+                                ArtworkView(path: track.artworkReference, cornerRadius: 8)
+                                    .frame(width: 46, height: 46)
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(track.title)
+                                        .font(.subheadline.weight(.semibold))
+                                        .foregroundStyle(library.currentTrackID == track.id ? PlayerTheme.accent : .primary)
+                                        .lineLimit(1)
+                                    Text(track.artist.isEmpty ? String(localized: "未知歌手") : track.artist)
+                                        .font(.caption)
+                                        .foregroundStyle(.secondary)
+                                        .lineLimit(1)
+                                }
+                            }
+                            .frame(width: 190, alignment: .leading)
+                            .padding(8)
+                            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+            }
+            .scrollIndicators(.hidden)
         }
     }
 
@@ -217,25 +307,34 @@ struct DiscoveryView: View {
     }
 
     private var shortcuts: some View {
-        let icons = ["chart": "flame.fill", "mixes": "star.fill", "radio": "dot.radiowaves.left.and.right",
-                     "recent": "sparkles"]
-        return LazyVGrid(columns: [GridItem(.adaptive(minimum: 74), spacing: 8)], spacing: 8) {
-            ForEach(recommendations.shelves.filter { $0.id != "albums" }) { shelf in
-                Button { selectedShelf = shelf } label: {
-                    VStack(spacing: 6) {
-                        Image(systemName: icons[shelf.id] ?? "music.note")
-                            .font(.title3).foregroundStyle(PlayerTheme.accent)
-                            .frame(width: 46, height: 46)
-                            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 15, style: .continuous))
-                        Text(LocalizedStringKey(shelf.title))
-                            .font(.caption.weight(.semibold))
-                            .multilineTextAlignment(.center)
+        let icons = [
+            "chart": "flame.fill",
+            "scenes": "sparkles",
+            "mixes": "star.fill",
+            "genres": "guitars.fill",
+            "radio": "dot.radiowaves.left.and.right",
+            "recent": "music.note"
+        ]
+        return ScrollView(.horizontal) {
+            HStack(spacing: 12) {
+                ForEach(recommendations.shelves.filter { $0.id != "albums" }) { shelf in
+                    Button { selectedShelf = shelf } label: {
+                        VStack(spacing: 6) {
+                            Image(systemName: icons[shelf.id] ?? "music.note")
+                                .font(.title3).foregroundStyle(PlayerTheme.accent)
+                                .frame(width: 48, height: 48)
+                                .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 15, style: .continuous))
+                            Text(LocalizedStringKey(shelf.title))
+                                .font(.caption.weight(.semibold))
+                                .lineLimit(1)
+                        }
+                        .frame(width: 72, height: 74)
                     }
-                    .frame(maxWidth: .infinity, minHeight: 72)
+                    .buttonStyle(.plain)
                 }
-                .buttonStyle(.plain)
             }
         }
+        .scrollIndicators(.hidden)
     }
 
     private var everyoneListeningSection: some View {
@@ -317,6 +416,182 @@ struct DiscoveryView: View {
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("discovery.track.\(track.id)")
+    }
+
+    @ViewBuilder
+    private func shelfSection(_ shelf: DiscoveryShelf) -> some View {
+        switch shelf.id {
+        case "chart":
+            chartShelfSection(shelf)
+        case "genres":
+            genresShelfSection(shelf)
+        case "radio":
+            radioShelfSection(shelf)
+        default:
+            shelfRow(shelf)
+        }
+    }
+
+    private func chartShelfSection(_ shelf: DiscoveryShelf) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                Text(LocalizedStringKey(shelf.title)).font(.title3.bold())
+                Spacer()
+                Button("查看全部") { selectedShelf = shelf }.font(.subheadline)
+            }
+            ScrollView(.horizontal) {
+                HStack(alignment: .top, spacing: 14) {
+                    ForEach(shelf.groups) { group in
+                        VStack(alignment: .leading, spacing: 10) {
+                            HStack {
+                                Text(LocalizedStringKey(group.title))
+                                    .font(.headline.bold())
+                                    .lineLimit(1)
+                                Spacer()
+                                Button {
+                                    Task {
+                                        NotificationCenter.default.post(name: .openNowPlayingPanel, object: nil)
+                                        do { try await library.playCatalogGroup(group.tracks) }
+                                        catch { previewError = error.localizedDescription }
+                                    }
+                                } label: {
+                                    Image(systemName: "play.circle.fill")
+                                        .font(.title3)
+                                        .foregroundStyle(PlayerTheme.accent)
+                                }
+                                .buttonStyle(.plain)
+                            }
+                            ForEach(Array(group.tracks.prefix(3).enumerated()), id: \.element.id) { index, track in
+                                Button {
+                                    preview(track, in: group.tracks)
+                                } label: {
+                                    HStack(spacing: 8) {
+                                        Text("\(index + 1)")
+                                            .font(.caption.monospacedDigit().bold())
+                                            .foregroundStyle(index == 0 ? PlayerTheme.accent : .secondary)
+                                            .frame(width: 14)
+                                        CachedRemoteImage(url: track.artworkURL, cornerRadius: 6, maxPixelSize: 120, placeholderTint: mint)
+                                            .frame(width: 34, height: 34)
+                                        VStack(alignment: .leading, spacing: 1) {
+                                            Text(track.title)
+                                                .font(.caption.weight(.semibold))
+                                                .foregroundStyle(library.currentTrackID == track.previewID ? PlayerTheme.accent : .primary)
+                                                .lineLimit(1)
+                                            Text(track.artist)
+                                                .font(.caption2)
+                                                .foregroundStyle(.secondary)
+                                                .lineLimit(1)
+                                        }
+                                        Spacer(minLength: 0)
+                                    }
+                                    .contentShape(Rectangle())
+                                }
+                                .buttonStyle(.plain)
+                            }
+                        }
+                        .padding(14)
+                        .frame(width: 256, alignment: .leading)
+                        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+                        .onTapGesture { selectedGroup = group }
+                    }
+                }
+            }
+            .scrollIndicators(.hidden)
+        }
+    }
+
+    private func genresShelfSection(_ shelf: DiscoveryShelf) -> some View {
+        let palette: [Color] = [
+            Color(red: 0.05, green: 0.56, blue: 0.62),
+            Color(red: 0.85, green: 0.45, blue: 0.16),
+            Color(red: 0.46, green: 0.31, blue: 0.82),
+            Color(red: 0.78, green: 0.24, blue: 0.36),
+            Color(red: 0.16, green: 0.55, blue: 0.38),
+            Color(red: 0.22, green: 0.42, blue: 0.78)
+        ]
+        let rows = [GridItem(.fixed(72), spacing: 10), GridItem(.fixed(72), spacing: 10)]
+        return VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                Text(LocalizedStringKey(shelf.title)).font(.title3.bold())
+                Spacer()
+                Button("查看全部") { selectedShelf = shelf }.font(.subheadline)
+            }
+            ScrollView(.horizontal) {
+                LazyHGrid(rows: rows, spacing: 10) {
+                    ForEach(Array(shelf.groups.enumerated()), id: \.element.id) { index, group in
+                        Button { selectedGroup = group } label: {
+                            HStack(spacing: 10) {
+                                Text(LocalizedStringKey(group.title))
+                                    .font(.subheadline.weight(.bold))
+                                    .foregroundStyle(.white)
+                                    .lineLimit(2)
+                                Spacer(minLength: 0)
+                                if let cover = group.tracks.first?.artworkURL {
+                                    CachedRemoteImage(url: cover, cornerRadius: 8, maxPixelSize: 120)
+                                        .frame(width: 48, height: 48)
+                                        .rotationEffect(.degrees(8))
+                                }
+                            }
+                            .padding(.horizontal, 14)
+                            .frame(width: 172, height: 72)
+                            .background(
+                                LinearGradient(
+                                    colors: [palette[index % palette.count], palette[index % palette.count].opacity(0.75)],
+                                    startPoint: .topLeading,
+                                    endPoint: .bottomTrailing
+                                ),
+                                in: RoundedRectangle(cornerRadius: 16, style: .continuous)
+                            )
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+            }
+            .scrollIndicators(.hidden)
+        }
+    }
+
+    private func radioShelfSection(_ shelf: DiscoveryShelf) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                Text(LocalizedStringKey(shelf.title)).font(.title3.bold())
+                Spacer()
+                Button("查看全部") { selectedShelf = shelf }.font(.subheadline)
+            }
+            ScrollView(.horizontal) {
+                HStack(alignment: .top, spacing: 14) {
+                    ForEach(shelf.groups) { group in
+                        Button {
+                            Task {
+                                NotificationCenter.default.post(name: .openNowPlayingPanel, object: nil)
+                                do { try await library.playCatalogGroup(group.tracks.shuffled()) }
+                                catch { previewError = error.localizedDescription }
+                            }
+                        } label: {
+                            VStack(spacing: 8) {
+                                ZStack(alignment: .bottomTrailing) {
+                                    CachedRemoteImage(url: group.tracks.first?.artworkURL, cornerRadius: 58, maxPixelSize: 240, placeholderTint: mint)
+                                        .frame(width: 108, height: 108)
+                                        .clipShape(Circle())
+                                        .shadow(color: .black.opacity(0.10), radius: 6, y: 3)
+                                    Image(systemName: "dot.radiowaves.left.and.right")
+                                        .font(.caption.bold())
+                                        .foregroundStyle(.white)
+                                        .padding(7)
+                                        .background(PlayerTheme.accent, in: Circle())
+                                }
+                                Text(LocalizedStringKey(group.title))
+                                    .font(.caption.weight(.semibold))
+                                    .lineLimit(1)
+                            }
+                            .frame(width: 108)
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+            }
+            .scrollIndicators(.hidden)
+        }
     }
 
     private func shelfRow(_ shelf: DiscoveryShelf) -> some View {
@@ -440,6 +715,90 @@ struct DiscoveryView: View {
             catch {
                 ToastCenter.shared.show(String(localized: "网络或音源暂不可用，请稍后重试"), systemImage: "exclamationmark.triangle")
             }
+        }
+    }
+}
+
+private struct CategoryTracksView: View {
+    let category: DiscoveryCategory
+    @Bindable var library: LibraryModel
+    @State private var tracks: [CatalogTrack] = []
+    @State private var isLoading = true
+
+    var body: some View {
+        List {
+            if isLoading {
+                HStack(spacing: 10) {
+                    ProgressView()
+                    Text("正在加载精选曲目…").foregroundStyle(.secondary)
+                }
+                .listRowBackground(Color.clear)
+            } else if tracks.isEmpty {
+                ContentUnavailableView("暂无曲目", systemImage: category.systemImage)
+            } else {
+                Section {
+                    Button {
+                        NotificationCenter.default.post(name: .openNowPlayingPanel, object: nil)
+                        Task { try? await library.playCatalogGroup(tracks) }
+                    } label: {
+                        Label("播放全部（\(tracks.count) 首）", systemImage: "play.fill")
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(.white)
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 10)
+                            .background(PlayerTheme.accent, in: Capsule())
+                    }
+                    .buttonStyle(.plain)
+                    .listRowBackground(Color.clear)
+                }
+                ForEach(Array(tracks.enumerated()), id: \.element.id) { index, track in
+                    Button {
+                        if library.currentTrackID != track.previewID {
+                            NotificationCenter.default.post(name: .openNowPlayingPanel, object: nil)
+                        }
+                        Task { try? await library.toggleCatalogPreview(track, in: tracks) }
+                    } label: {
+                        HStack(spacing: 12) {
+                            Text("\(index + 1)")
+                                .font(.caption.monospacedDigit())
+                                .foregroundStyle(.secondary)
+                                .frame(width: 22)
+                            CachedRemoteImage(url: track.artworkURL, cornerRadius: 8, maxPixelSize: 160)
+                                .frame(width: 46, height: 46)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(track.title)
+                                    .foregroundStyle(library.currentTrackID == track.previewID ? PlayerTheme.accent : .primary)
+                                    .lineLimit(1)
+                                Text([track.artist, track.provider].filter { !$0.isEmpty }.joined(separator: " · "))
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                                    .lineLimit(1)
+                            }
+                            Spacer()
+                            if library.catalogPreviewLoadingID == track.id {
+                                ProgressView().controlSize(.small)
+                            } else {
+                                Image(systemName: (library.currentTrackID == track.previewID && library.isCurrentTrackPlaying) ? "pause.circle.fill" : "play.circle")
+                                    .font(.title3)
+                                    .foregroundStyle(library.currentTrackID == track.previewID ? PlayerTheme.accent : .secondary)
+                            }
+                        }
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+        }
+        .listStyle(.plain)
+        .scrollContentBackground(.hidden)
+        .background(RefreshBackdrop())
+        .safeAreaInset(edge: .bottom) { Color.clear.frame(height: 72) }
+        .navigationTitle(category.title)
+        .navigationBarTitleDisplayMode(.inline)
+        .task(id: category.id) {
+            isLoading = true
+            tracks = await OnlineCatalog.shared.tracks(forCategory: category)
+            isLoading = false
         }
     }
 }
