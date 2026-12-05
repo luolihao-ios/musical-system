@@ -2,7 +2,6 @@ import AVFoundation
 import Foundation
 import MediaToolbox
 import Observation
-import os
 
 enum EqualizerPreset: String, CaseIterable, Identifiable, Codable, Sendable {
     case flat
@@ -256,73 +255,74 @@ enum EqualizerAudioTap {
             var channelStates: [[AudioEqualizerDSP.BiquadState]] = []
         }
 
-        let lock: OSAllocatedUnfairLock<State>
+        private let lock = NSLock()
+        private var state: State
 
         init(settings: EqualizerSettings) {
             let coeffs = AudioEqualizerDSP.makeBandCoefficients(gains: settings.gains, sampleRate: 44_100)
-            self.lock = OSAllocatedUnfairLock(initialState: State(
+            self.state = State(
                 settings: settings,
                 coefficients: coeffs,
                 channelStates: []
-            ))
+            )
         }
 
         func configureFormat(sampleRate: Double, channels: Int, isSupportedFloat32: Bool) {
-            lock.withLock { state in
-                state.sampleRate = max(sampleRate, 8_000)
-                state.isSupportedFloat32 = isSupportedFloat32
-                state.coefficients = AudioEqualizerDSP.makeBandCoefficients(
-                    gains: state.settings.gains,
-                    sampleRate: state.sampleRate
-                )
-                let bandCount = EqualizerSettings.frequencies.count
-                state.channelStates = Array(
-                    repeating: Array(repeating: AudioEqualizerDSP.BiquadState(), count: bandCount),
-                    count: max(1, channels)
-                )
-            }
+            lock.lock()
+            defer { lock.unlock() }
+            state.sampleRate = max(sampleRate, 8_000)
+            state.isSupportedFloat32 = isSupportedFloat32
+            state.coefficients = AudioEqualizerDSP.makeBandCoefficients(
+                gains: state.settings.gains,
+                sampleRate: state.sampleRate
+            )
+            let bandCount = EqualizerSettings.frequencies.count
+            state.channelStates = Array(
+                repeating: Array(repeating: AudioEqualizerDSP.BiquadState(), count: bandCount),
+                count: max(1, channels)
+            )
         }
 
         func process(bufferList: UnsafeMutablePointer<AudioBufferList>, frameCount: Int) {
-            lock.withLock { state in
-                guard state.settings.hasActiveEQ, state.isSupportedFloat32 else { return }
-                let coeffs = state.coefficients
-                let buffers = UnsafeMutableAudioBufferListPointer(bufferList)
-                for (bufferIndex, audioBuffer) in buffers.enumerated() {
-                    guard let mData = audioBuffer.mData else { continue }
-                    let channelsInBuffer = max(1, Int(audioBuffer.mNumberChannels))
-                    let floatPointer = mData.assumingMemoryBound(to: Float.self)
-                    let totalSamples = min(
-                        frameCount * channelsInBuffer,
-                        Int(audioBuffer.mDataByteSize) / MemoryLayout<Float>.size
+            lock.lock()
+            defer { lock.unlock() }
+            guard state.settings.hasActiveEQ, state.isSupportedFloat32 else { return }
+            let coeffs = state.coefficients
+            let buffers = UnsafeMutableAudioBufferListPointer(bufferList)
+            for (bufferIndex, audioBuffer) in buffers.enumerated() {
+                guard let mData = audioBuffer.mData else { continue }
+                let channelsInBuffer = max(1, Int(audioBuffer.mNumberChannels))
+                let floatPointer = mData.assumingMemoryBound(to: Float.self)
+                let totalSamples = min(
+                    frameCount * channelsInBuffer,
+                    Int(audioBuffer.mDataByteSize) / MemoryLayout<Float>.size
+                )
+                let safeFrames = channelsInBuffer > 0 ? totalSamples / channelsInBuffer : 0
+                while state.channelStates.count <= bufferIndex + channelsInBuffer {
+                    state.channelStates.append(
+                        Array(repeating: AudioEqualizerDSP.BiquadState(), count: EqualizerSettings.frequencies.count)
                     )
-                    let safeFrames = channelsInBuffer > 0 ? totalSamples / channelsInBuffer : 0
-                    while state.channelStates.count <= bufferIndex + channelsInBuffer {
-                        state.channelStates.append(
-                            Array(repeating: AudioEqualizerDSP.BiquadState(), count: EqualizerSettings.frequencies.count)
+                }
+                if channelsInBuffer == 1 {
+                    for frame in 0..<safeFrames {
+                        let y = AudioEqualizerDSP.processSample(
+                            Double(floatPointer[frame]),
+                            coefficients: coeffs,
+                            states: &state.channelStates[bufferIndex]
                         )
+                        floatPointer[frame] = Float(y)
                     }
-                    if channelsInBuffer == 1 {
-                        for frame in 0..<safeFrames {
+                } else {
+                    for frame in 0..<safeFrames {
+                        for ch in 0..<channelsInBuffer {
+                            let sampleIndex = frame * channelsInBuffer + ch
+                            guard sampleIndex < totalSamples else { break }
                             let y = AudioEqualizerDSP.processSample(
-                                Double(floatPointer[frame]),
+                                Double(floatPointer[sampleIndex]),
                                 coefficients: coeffs,
-                                states: &state.channelStates[bufferIndex]
+                                states: &state.channelStates[ch]
                             )
-                            floatPointer[frame] = Float(y)
-                        }
-                    } else {
-                        for frame in 0..<safeFrames {
-                            for ch in 0..<channelsInBuffer {
-                                let sampleIndex = frame * channelsInBuffer + ch
-                                guard sampleIndex < totalSamples else { break }
-                                let y = AudioEqualizerDSP.processSample(
-                                    Double(floatPointer[sampleIndex]),
-                                    coefficients: coeffs,
-                                    states: &state.channelStates[ch]
-                                )
-                                floatPointer[sampleIndex] = Float(y)
-                            }
+                            floatPointer[sampleIndex] = Float(y)
                         }
                     }
                 }
@@ -378,14 +378,14 @@ enum EqualizerAudioTap {
             }
         )
 
-        var tapUnmanaged: Unmanaged<MTAudioProcessingTap>?
+        var tapOut: MTAudioProcessingTap?
         let status = MTAudioProcessingTapCreate(
             kCFAllocatorDefault,
             &callbacks,
             kMTAudioProcessingTapCreationFlag_PostEffects,
-            &tapUnmanaged
+            &tapOut
         )
-        guard status == noErr, let tap = tapUnmanaged?.takeRetainedValue() else {
+        guard status == noErr, let tap = tapOut else {
             retained.release()
             return nil
         }
