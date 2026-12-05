@@ -2,12 +2,18 @@ import Foundation
 
 enum LRCParser {
     private static let pattern =
-        #"\[(\d{1,3}):(\d{2})(?:\.(\d{2,3}))?\]"#
+        #"\[(\d{1,3}):(\d{2})(?:[\.:](\d{1,4}))?\]"#
+    private static let inlineTagPattern =
+        #"<\d{1,3}:\d{2}(?:[\.:]\d{1,4})?>"#
+    private static let offsetPattern =
+        #"\[offset:\s*([+-]?\d+)\]"#
 
     static func parse(_ source: String) -> [LyricLine] {
         guard let regex = try? NSRegularExpression(pattern: pattern) else {
             return []
         }
+        let inlineRegex = try? NSRegularExpression(pattern: inlineTagPattern)
+        let offsetSeconds = parseOffsetSeconds(in: source)
         var result: [(order: Int, line: LyricLine)] = []
         var order = 0
         for rawLine in source.split(
@@ -18,11 +24,20 @@ enum LRCParser {
             let range = NSRange(line.startIndex..<line.endIndex, in: line)
             let matches = regex.matches(in: line, range: range)
             guard !matches.isEmpty else { continue }
-            let text = regex.stringByReplacingMatches(
+            var text = regex.stringByReplacingMatches(
                 in: line,
                 range: range,
                 withTemplate: ""
-            ).trimmingCharacters(in: .whitespacesAndNewlines)
+            )
+            if let inlineRegex {
+                let inlineRange = NSRange(text.startIndex..<text.endIndex, in: text)
+                text = inlineRegex.stringByReplacingMatches(
+                    in: text,
+                    range: inlineRange,
+                    withTemplate: ""
+                )
+            }
+            let cleanedText = text.trimmingCharacters(in: .whitespacesAndNewlines)
 
             for match in matches {
                 guard let minutesRange = Range(match.range(at: 1), in: line),
@@ -36,15 +51,16 @@ enum LRCParser {
                    let fractionRange = Range(match.range(at: 3), in: line) {
                     let rawFraction = String(line[fractionRange])
                     if let value = Double(rawFraction) {
-                        fraction = value / (rawFraction.count == 2 ? 100 : 1_000)
+                        fraction = value / pow(10.0, Double(rawFraction.count))
                     }
                 }
+                let adjusted = max(0, minutes * 60 + seconds + fraction - offsetSeconds)
                 result.append(
                     (
                         order,
                         LyricLine(
-                            timestamp: minutes * 60 + seconds + fraction,
-                            text: text
+                            timestamp: adjusted,
+                            text: cleanedText
                         )
                     )
                 )
@@ -57,6 +73,23 @@ enum LRCParser {
             }
             return $0.line.timestamp < $1.line.timestamp
         }.map(\.line)
+    }
+
+    static func hasSyncedTimestamps(_ source: String) -> Bool {
+        !parse(source).isEmpty
+    }
+
+    private static func parseOffsetSeconds(in source: String) -> Double {
+        guard let regex = try? NSRegularExpression(pattern: offsetPattern, options: [.caseInsensitive]) else {
+            return 0
+        }
+        let range = NSRange(source.startIndex..<source.endIndex, in: source)
+        guard let match = regex.firstMatch(in: source, range: range),
+              let valueRange = Range(match.range(at: 1), in: source),
+              let ms = Double(source[valueRange]) else {
+            return 0
+        }
+        return ms / 1000.0
     }
 
     static func currentIndex(

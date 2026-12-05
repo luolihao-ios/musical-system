@@ -31,5 +31,19 @@ final class LRCParserTests: XCTestCase {
 
     func testMalformedInputReturnsEmptyArray() {
         XCTAssertTrue(LRCParser.parse("not an lrc file").isEmpty)
+        XCTAssertFalse(LRCParser.hasSyncedTimestamps("just plain text lyrics"))
+    }
+
+    func testParsesColonMillisecondsOffsetAndInlineKaraokeTags() {
+        let source = """
+        [offset:500]
+        [00:05:25]<00:05.25>第<00:05.60>一<00:06.00>句
+        [00:10.5]第二句
+        """
+        let lines = LRCParser.parse(source)
+        XCTAssertTrue(LRCParser.hasSyncedTimestamps(source))
+        XCTAssertEqual(lines.map(\.text), ["第一句", "第二句"])
+        XCTAssertEqual(lines[0].timestamp, 4.75, accuracy: 0.001)
+        XCTAssertEqual(lines[1].timestamp, 10.0, accuracy: 0.001)
     }
 }

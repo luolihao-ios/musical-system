@@ -404,6 +404,21 @@ final class PlaybackControllerTests: XCTestCase {
         XCTAssertEqual(engine.unloadCount, 1)
     }
 
+    func testResumePlayWhenAlreadyLoadedReenablesPositionUpdates() async throws {
+        let engine = FakeAudioEngine()
+        let controller = PlaybackController(engine: engine, preferencesStore: FakePreferencesStore())
+        let song = track("one")
+        try await controller.playTrack(song, in: [song])
+        try controller.pause()
+        try controller.loadQueue([song], startIndex: 0)
+
+        try await controller.play()
+        engine.onPositionChanged?(18)
+
+        XCTAssertTrue(controller.state.isPlaying)
+        XCTAssertEqual(controller.state.position, 18)
+    }
+
     private func track(
         _ id: String,
         available: Bool = true

@@ -100,11 +100,16 @@ actor OnlineMusicResources: MusicResourceSearching {
         guard !query.title.isEmpty else { return result }
         log("Lookup started: title=\(query.title); artist=\(query.artist); lyrics=\(lyrics); cover=\(cover)")
         if lyrics {
+            var plainFallback: String?
             if let netEaseID = Self.extractNetEaseSongID(from: query.trackID),
                let pair = try? await fetchNetEaseLyricsByID(netEaseID) {
-                result.lyrics = pair.primary
-                result.translatedLyrics = pair.translated
-                log("Direct NetEase lyrics lookup finished; id=\(netEaseID) found=true")
+                if LRCParser.hasSyncedTimestamps(pair.primary) {
+                    result.lyrics = pair.primary
+                    result.translatedLyrics = pair.translated
+                } else {
+                    plainFallback = pair.primary
+                }
+                log("Direct NetEase lyrics lookup finished; id=\(netEaseID) synced=\(result.lyrics != nil)")
             }
             if result.lyrics == nil {
                 do {
@@ -114,17 +119,28 @@ actor OnlineMusicResources: MusicResourceSearching {
                     let candidates = try JSONDecoder().decode([LyricCandidate].self, from: data)
                     let matches = candidates.filter { Self.matchesLookup(query, title: $0.trackName, artist: $0.artistName, duration: $0.duration) }
                     if (query.artist.isEmpty ? Set(matches.map { Self.normalized($0.artistName) }).count == 1 : true), let match = matches.first {
-                        result.lyrics = match.syncedLyrics?.isEmpty == false ? match.syncedLyrics : match.plainLyrics
+                        if let synced = match.syncedLyrics, !synced.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                            result.lyrics = synced
+                        } else if plainFallback == nil,
+                                  let plain = match.plainLyrics,
+                                  !plain.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                            plainFallback = plain
+                        }
                     }
-                    log("Lyrics lookup finished; found=\(result.lyrics != nil)")
+                    log("Lyrics lookup finished; synced=\(result.lyrics != nil) plainFallback=\(plainFallback != nil)")
                 } catch { log("Lyrics lookup unavailable: \(error.localizedDescription)") }
             }
             if result.lyrics == nil {
                 if let pair = try? await searchNetEaseLyrics(query) {
-                    result.lyrics = pair.primary
-                    result.translatedLyrics = pair.translated
+                    if LRCParser.hasSyncedTimestamps(pair.primary) || plainFallback == nil {
+                        result.lyrics = pair.primary
+                        result.translatedLyrics = pair.translated
+                    }
                 }
                 log("NetEase lyrics fallback finished; found=\(result.lyrics != nil)")
+            }
+            if result.lyrics == nil {
+                result.lyrics = plainFallback
             }
         }
         if cover {

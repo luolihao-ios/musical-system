@@ -38,6 +38,7 @@ struct SyncedLyricsView: View {
     @State private var isUserBrowsing = false
     @State private var scrubbedIndex: Int?
     @State private var resumeFollowingTask: Task<Void, Never>?
+    @GestureState private var isDraggingLyrics = false
 
     private var fontScale: LyricFontScale {
         guard ProEntitlementStore.shared.isPro else { return .standard }
@@ -137,6 +138,9 @@ struct SyncedLyricsView: View {
                     }
                     .simultaneousGesture(
                         DragGesture(minimumDistance: 4)
+                            .updating($isDraggingLyrics) { _, active, _ in
+                                active = true
+                            }
                             .onChanged { _ in
                                 if !isUserBrowsing {
                                     if scrubbedIndex == nil {
@@ -146,12 +150,17 @@ struct SyncedLyricsView: View {
                                         isUserBrowsing = true
                                     }
                                 }
-                                resumeFollowingTask?.cancel()
+                                scheduleAutoReturn(proxy: proxy, delay: 2.8)
                             }
                             .onEnded { _ in
-                                scheduleAutoReturn(proxy: proxy)
+                                scheduleAutoReturn(proxy: proxy, delay: 2.0)
                             }
                     )
+                    .onChange(of: isDraggingLyrics) { _, active in
+                        if !active && isUserBrowsing {
+                            scheduleAutoReturn(proxy: proxy, delay: 2.0)
+                        }
+                    }
                     .onChange(of: model.currentLyricIndex) { _, index in
                         guard let index, !isUserBrowsing else { return }
                         scroll(to: index, proxy: proxy)
@@ -163,10 +172,22 @@ struct SyncedLyricsView: View {
                         if let index = model.currentLyricIndex {
                             scroll(to: index, proxy: proxy)
                         }
+                        Task { @MainActor in
+                            await Task.yield()
+                            if let index = model.currentLyricIndex, !isUserBrowsing {
+                                proxy.scrollTo(index, anchor: .center)
+                            }
+                        }
                     }
                     .onAppear {
                         if let index = model.currentLyricIndex {
                             proxy.scrollTo(index, anchor: .center)
+                        }
+                        Task { @MainActor in
+                            await Task.yield()
+                            if let index = model.currentLyricIndex, !isUserBrowsing {
+                                proxy.scrollTo(index, anchor: .center)
+                            }
                         }
                     }
                     .onDisappear {
@@ -230,10 +251,10 @@ struct SyncedLyricsView: View {
         .padding(.vertical, 4)
     }
 
-    private func scheduleAutoReturn(proxy: ScrollViewProxy) {
+    private func scheduleAutoReturn(proxy: ScrollViewProxy, delay: TimeInterval = 2.0) {
         resumeFollowingTask?.cancel()
         resumeFollowingTask = Task { @MainActor in
-            try? await Task.sleep(for: .seconds(2.0))
+            try? await Task.sleep(for: .seconds(delay))
             guard !Task.isCancelled else { return }
             withAnimation(.easeInOut(duration: 0.22)) {
                 isUserBrowsing = false

@@ -257,7 +257,7 @@ final class NowPlayingModel {
         if !forceRefresh, let cached = lyricsCache.cachedLyrics(for: track) {
             lyricsTask?.cancel()
             requestedLyricTrackID = track.id
-            requestedLyricsPath = cached.filePath
+            requestedLyricsPath = track.lyricsReference
             applyLyrics(cached.primary, translated: cached.translated, trackID: track.id)
             PlaybackDiagnostics.log("歌词缓存命中并直接显示 id=\(track.id)")
             return
@@ -371,7 +371,6 @@ final class NowPlayingModel {
         guard let track else { return }
 
         if let cached = lyricsCache.cachedLyrics(for: track) {
-            requestedLyricsPath = cached.filePath
             applyLyrics(cached.primary, translated: cached.translated, trackID: track.id)
             PlaybackDiagnostics.log("歌词命中持久化缓存 id=\(track.id)")
             return

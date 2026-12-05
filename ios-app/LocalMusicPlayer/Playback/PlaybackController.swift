@@ -154,6 +154,7 @@ final class PlaybackController: PlaybackControlling {
             state = restoredState
             restoredPositionApplied = true
         }
+        acceptsPositionUpdates = true
         engine.play()
         var playingState = state
         playingState.isPlaying = true

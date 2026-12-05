@@ -233,6 +233,40 @@ final class NowPlayingModelTests: XCTestCase {
         XCTAssertEqual(playback.clearQueueCount, 1)
     }
 
+    func testCachedLyricsWithNilTrackReferenceAdvanceSmoothlyWithoutReloadingOnPositionTicks() async throws {
+        let tempDir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("NowPlayingCacheTickTest-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+
+        let cache = LyricsCacheStore(directory: tempDir, persistsToDisk: true)
+        let track = TrackSnapshot(
+            id: "online-preview-netease-555",
+            title: "缓存滚动测试",
+            artist: "测试歌手",
+            album: "网易云音乐",
+            duration: 180,
+            sourceKind: .onlinePreview,
+            sourceReference: "https://example.org/555.mp3",
+            lyricsReference: nil
+        )
+        _ = try cache.save(primary: "[00:01.00]第一句\n[00:10.00]第二句\n[00:20.00]第三句", for: track)
+
+        let playback = FakeNowPlayingController(
+            state: PlaybackState(queue: [track], currentIndex: 0, isPlaying: true, position: 0, duration: 180)
+        )
+        let model = NowPlayingModel(playback: playback, lyricsCache: cache)
+        XCTAssertEqual(model.lyricLines.map(\.text), ["第一句", "第二句", "第三句"])
+        let initialIDs = model.lyricLines.map(\.id)
+
+        playback.publish(PlaybackState(queue: [track], currentIndex: 0, isPlaying: true, position: 11, duration: 180))
+        XCTAssertEqual(model.currentLyricIndex, 1)
+        XCTAssertEqual(model.lyricLines.map(\.id), initialIDs, "每次进度更新不能重置歌词或重建 LyricLine UUID")
+
+        playback.publish(PlaybackState(queue: [track], currentIndex: 0, isPlaying: true, position: 21, duration: 180))
+        XCTAssertEqual(model.currentLyricIndex, 2)
+        XCTAssertEqual(model.lyricLines.map(\.id), initialIDs)
+    }
+
     private func state(
         trackID: String = "night",
         position: TimeInterval,
