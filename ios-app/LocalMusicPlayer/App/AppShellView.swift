@@ -191,6 +191,9 @@ struct AppShellView: View {
                 Text("iOS 版不支持 OGG")
                     .foregroundStyle(.secondary)
             }
+            Section("隐私") {
+                Text("联网用于在线音乐搜索、后台补全封面、主动查找歌词和版本检查，不上传音乐文件。")
+            }
             Section("歌词与封面") {
                 NavigationLink("封面搜索设置") {
                     CoverSearchSettingsView(library: container.libraryModel)
@@ -221,9 +224,6 @@ struct AppShellView: View {
                         )
                     }
                 }
-            }
-            Section("隐私") {
-                Text("联网用于在线音乐搜索、后台补全封面、主动查找歌词和版本检查，不上传音乐文件。")
             }
             Section("关于") {
                 ShareLink(item: PlayerInteractionDiagnostics.fileURL) {

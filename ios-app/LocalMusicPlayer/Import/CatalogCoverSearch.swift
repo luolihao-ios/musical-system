@@ -64,14 +64,16 @@ enum CoverQueryPolicy {
         for token in cjkVariants where lowerCand.contains(token) && !lowerQuery.contains(token) {
             return true
         }
-        let candWords = Set(lowerCand.components(separatedBy: CharacterSet.alphanumerics.inverted).filter { !$0.isEmpty })
-        let queryWords = Set(lowerQuery.components(separatedBy: CharacterSet.alphanumerics.inverted).filter { !$0.isEmpty })
         let latinVariants = ["dj", "remix", "cover", "karaoke", "instrumental", "nightcore"]
-        for token in latinVariants where candWords.contains(token) && !queryWords.contains(token) {
-            return true
+        for token in latinVariants {
+            let pattern = "(?<![a-z])\(token)(?![a-z])"
+            if lowerCand.range(of: pattern, options: .regularExpression) != nil
+                && lowerQuery.range(of: pattern, options: .regularExpression) == nil {
+                return true
+            }
         }
-        if (lowerCand.contains("sped up") || candWords.contains("spedup"))
-            && !(lowerQuery.contains("sped up") || queryWords.contains("spedup")) {
+        if (lowerCand.contains("sped up") || lowerCand.contains("spedup"))
+            && !(lowerQuery.contains("sped up") || lowerQuery.contains("spedup")) {
             return true
         }
         return false
