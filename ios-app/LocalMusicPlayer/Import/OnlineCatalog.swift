@@ -700,7 +700,7 @@ actor OnlineCatalog: CatalogDownloading {
 
     private func freeDiscoveryFeed(
         for market: DiscoveryMarket,
-        plan: RecallPlan,
+        plan: DiscoveryRecallPlan,
         taste: TasteSnapshot,
         isChineseMarket: Bool
     ) async -> DiscoveryFeed {
