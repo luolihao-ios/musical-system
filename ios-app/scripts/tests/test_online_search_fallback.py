@@ -10,7 +10,7 @@ class OnlineSearchFallbackTests(unittest.TestCase):
         view = (ROOT / "Features/Library/OnlineCatalogSearchView.swift").read_text(encoding="utf-8")
         service = (ROOT / "Import/OnlineCatalog.swift").read_text(encoding="utf-8")
         self.assertIn("onUpdate:", view)
-        self.assertIn("withTaskGroup", service.split("func search(query:", 1)[1].split("private func searchJamendo", 1)[0])
+        self.assertIn("withTaskGroup", service.split("func search(", 1)[1].split("func similarTracks(", 1)[0])
 
     def test_itunes_is_wired_for_online_search_and_discovery(self):
         service = (ROOT / "Import/OnlineCatalog.swift").read_text(encoding="utf-8")

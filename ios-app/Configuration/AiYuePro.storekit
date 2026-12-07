@@ -1,28 +1,7 @@
 {
   "identifier" : "E4A1B2C3-9012-4F55-8A11-AA22BB33CC44",
   "nonRenewingSubscriptions" : [],
-  "products" : [
-    {
-      "displayPrice" : "9.99",
-      "familyShareable" : true,
-      "internalID" : "6806107399",
-      "localizations" : [
-        {
-          "description" : "Unlock 10-band EQ & speed control, retro Cassette skin & themes, Lyrics Pro cards, and unlimited playlists forever.",
-          "displayName" : "AiYue Pro Lifetime",
-          "locale" : "en_US"
-        },
-        {
-          "description" : "一次买断永久解锁 10 段均衡器与倍速、复古磁带机皮肤与主题配色、双语歌词卡片及无限歌单。",
-          "displayName" : "爱乐之城 Pro 终身版",
-          "locale" : "zh_Hans"
-        }
-      ],
-      "productID" : "com.luolihao.musicalsystem.pro.lifetime",
-      "referenceName" : "AiYue Pro Lifetime",
-      "type" : "NonConsumable"
-    }
-  ],
+  "products" : [],
   "settings" : {
     "_applicationInternalID" : "6806107359",
     "_developerTeamID" : "",
@@ -31,9 +10,57 @@
     "_storefront" : "CHN",
     "_storeKitErrors" : []
   },
-  "subscriptionGroups" : [],
+  "subscriptionGroups" : [
+    {
+      "id" : "21480001",
+      "localizations" : [
+        {
+          "customAppName" : "AiYue City",
+          "description" : "Full-length lossless streaming, Audius & live radio, cloud/NAS sources, 10-band EQ, Cassette skin, Lyrics Pro & Library Pro.",
+          "locale" : "en_US",
+          "name" : "AiYue Pro"
+        },
+        {
+          "customAppName" : "爱乐之城",
+          "description" : "全曲无损在线畅听、Audius 与全球电台、网盘 NAS 音乐源、10 段均衡器与倍速、磁带机皮肤、歌词与曲库 Pro。",
+          "locale" : "zh_Hans",
+          "name" : "爱乐之城 Pro"
+        }
+      ],
+      "name" : "AiYue Pro",
+      "subscriptions" : [
+        {
+          "adHocOffers" : [],
+          "codeOffers" : [],
+          "displayPrice" : "9.99",
+          "familyShareable" : true,
+          "groupNumber" : 1,
+          "internalID" : "6806107401",
+          "introductoryOffer" : null,
+          "localizations" : [
+            {
+              "description" : "Monthly subscription unlocking full-length tracks, cloud/NAS music sources, 10-band EQ, Cassette skin, Lyrics Pro & unlimited playlists.",
+              "displayName" : "AiYue Pro Monthly",
+              "locale" : "en_US"
+            },
+            {
+              "description" : "按月解锁全曲无损曲库、网盘与 NAS 云曲库、10 段均衡器与倍速、磁带机皮肤及双语歌词 Pro。",
+              "displayName" : "爱乐之城 Pro 月度会员",
+              "locale" : "zh_Hans"
+            }
+          ],
+          "productID" : "com.luolihao.musicalsystem.pro.monthly",
+          "recurringSubscriptionPeriod" : "P1M",
+          "referenceName" : "AiYue Pro Monthly",
+          "subscriptionGroupID" : "21480001",
+          "type" : "RecurringSubscription",
+          "winbackOffers" : []
+        }
+      ]
+    }
+  ],
   "version" : {
-    "major" : 3,
+    "major" : 4,
     "minor" : 0
   }
 }

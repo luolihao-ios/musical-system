@@ -1,2 +1,3 @@
 "CFBundleDisplayName" = "爱乐之城";
 "NSAppleMusicUsageDescription" = "爱乐之城只读取这台设备上已有且可本地播放的音乐。";
+"NSLocalNetworkUsageDescription" = "爱乐之城需要访问局域网，以发现并连接您的 NAS、WebDAV、Navidrome、Emby 或 Jellyfin 音乐服务器。";

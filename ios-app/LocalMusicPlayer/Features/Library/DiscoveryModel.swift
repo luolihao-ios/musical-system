@@ -101,7 +101,14 @@ final class DiscoveryModel {
     private let loader: Loader
     private let feedLoader: (@Sendable (DiscoveryMarket) async -> DiscoveryFeed)?
     private let isFixture: Bool
-    private var cacheKey: String { "discovery.recommendations.v1.\(market.region)" }
+    private var feedCacheKey: String {
+        let tier = ProEntitlementStore.cachedIsPro ? "pro" : "free"
+        return "discovery.feed.v4.\(tier).\(market.region)"
+    }
+    private var cacheKey: String {
+        let tier = ProEntitlementStore.cachedIsPro ? "pro" : "free"
+        return "discovery.recommendations.v2.\(tier).\(market.region)"
+    }
 
     init(
         market: DiscoveryMarket = .init(locale: .current),
@@ -115,14 +122,15 @@ final class DiscoveryModel {
         self.loader = loader
         self.feedLoader = feedLoader
         isFixture = fixtureTracks != nil
+        let tier = ProEntitlementStore.cachedIsPro ? "pro" : "free"
         if let fixtureTracks {
             tracks = fixtureTracks
         } else if feedLoader != nil,
-                  let data = defaults.data(forKey: "discovery.feed.v3.\(market.region)"),
+                  let data = defaults.data(forKey: "discovery.feed.v4.\(tier).\(market.region)"),
                   let cached = try? JSONDecoder().decode(DiscoveryFeed.self, from: data).filtered() {
             tracks = cached.recommendations
             shelves = cached.shelves
-        } else if let data = defaults.data(forKey: "discovery.recommendations.v1.\(market.region)"),
+        } else if let data = defaults.data(forKey: "discovery.recommendations.v2.\(tier).\(market.region)"),
                   let cached = try? JSONDecoder().decode([CatalogTrack].self, from: data) {
             tracks = Self.playableTracks(cached)
         } else {
@@ -148,6 +156,12 @@ final class DiscoveryModel {
         await refresh()
     }
 
+    func reloadForSubscriptionChange() async {
+        guard !isFixture else { return }
+        didLoad = false
+        await refresh()
+    }
+
     func refresh() async {
         guard !isLoading, !isFixture else { return }
         isLoading = true
@@ -162,7 +176,7 @@ final class DiscoveryModel {
                 tracks = feed.recommendations
                 shelves = feed.shelves
                 if let data = try? JSONEncoder().encode(feed) {
-                    defaults.set(data, forKey: "discovery.feed.v3.\(market.region)")
+                    defaults.set(data, forKey: feedCacheKey)
                 }
                 return
             }

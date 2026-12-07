@@ -3,12 +3,14 @@ import XCTest
 
 @MainActor
 final class ProEntitlementStoreTests: XCTestCase {
-    func testLifetimeEntitlementGatesAllProFeaturesAndPersists() {
+    func testMonthlySubscriptionGatesAllProFeaturesAndPersists() {
         let suite = "ProEntitlementTests-\(UUID().uuidString)"
         let defaults = UserDefaults(suiteName: suite)!
         defer { defaults.removePersistentDomain(forName: suite) }
 
         let store = ProEntitlementStore(defaults: defaults)
+        XCTAssertEqual(ProEntitlementStore.monthlySubscriptionProductID, "com.luolihao.musicalsystem.pro.monthly")
+        XCTAssertEqual(ProFeature.allCases.count, 6)
         XCTAssertFalse(store.isPro)
         for feature in ProFeature.allCases {
             XCTAssertFalse(store.canUse(feature))

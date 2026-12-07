@@ -20,6 +20,7 @@ struct OnlineCatalogSearchView: View {
     @State private var message = ""
     @State private var searchGeneration = UUID()
     @State private var selectedSource: String = "all"
+    @Bindable private var proStore: ProEntitlementStore = .shared
     @FocusState private var isSearchFocused: Bool
     @State private var didAutoFocus = false
 
@@ -284,7 +285,10 @@ struct OnlineCatalogSearchView: View {
             HStack(spacing: 8) {
                 filterChip(id: "all", title: String(localized: "全部"))
                 if results.contains(where: { $0.previewURL != nil }) {
-                    filterChip(id: "playable", title: String(localized: "可试听"))
+                    filterChip(
+                        id: "playable",
+                        title: proStore.isPro ? String(localized: "可完整播放") : String(localized: "可试听")
+                    )
                 }
                 ForEach(availableSources, id: \.self) { source in
                     filterChip(id: source, title: source)
@@ -445,7 +449,7 @@ struct OnlineCatalogSearchView: View {
                 if searchGeneration == generation { loading = false; searchTask = nil }
             }
             do {
-                let found = try await OnlineCatalog.shared.search(query: keyword, onUpdate: { visible in
+                let found = try await OnlineCatalog.shared.search(query: keyword, isPro: proStore.isPro, onUpdate: { visible in
                     guard searchGeneration == generation, !Task.isCancelled else { return }
                     results = visible
                     if selectedSource == "all", visible.contains(where: { $0.previewURL != nil }) {

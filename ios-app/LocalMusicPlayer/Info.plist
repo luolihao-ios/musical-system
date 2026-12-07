@@ -36,6 +36,21 @@
     <true/>
     <key>NSAppleMusicUsageDescription</key>
     <string>爱乐之城只读取这台设备上已有且可本地播放的音乐，不会下载或上传歌曲。</string>
+    <key>NSLocalNetworkUsageDescription</key>
+    <string>爱乐之城需要访问局域网，以发现并连接您的 NAS、WebDAV、Navidrome、Emby 或 Jellyfin 音乐服务器。</string>
+    <key>NSBonjourServices</key>
+    <array>
+        <string>_http._tcp</string>
+        <string>_https._tcp</string>
+        <string>_webdav._tcp</string>
+        <string>_webdavs._tcp</string>
+        <string>_smb._tcp</string>
+    </array>
+    <key>NSAppTransportSecurity</key>
+    <dict>
+        <key>NSAllowsLocalNetworking</key>
+        <true/>
+    </dict>
     <key>UIApplicationSceneManifest</key>
     <dict>
         <key>UIApplicationSupportsMultipleScenes</key>

@@ -41,7 +41,7 @@ final class PlaybackControllerTests: XCTestCase {
         let controller = PlaybackController(engine: engine, preferencesStore: FakePreferencesStore())
         let local = track("local")
         try await controller.playTrack(local, in: [local])
-        let preview = CatalogTrack(id: "jamendo-7", title: "雨夜", artist: "歌手",
+        let preview = CatalogTrack(id: "archive-7", title: "雨夜", artist: "歌手",
             audioURL: URL(string: "https://example.org/song.mp3")!, license: .publicDomain,
             previewURL: URL(string: "https://example.org/preview.mp3")!).previewSnapshot()
         let song = try XCTUnwrap(preview)

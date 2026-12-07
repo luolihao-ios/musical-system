@@ -22,8 +22,9 @@ struct AppShellView: View {
         _discovery = State(initialValue: DiscoveryModel(
             fixtureTracks: initialOnlineResults.isEmpty ? nil : initialOnlineResults,
             feedLoader: { market in
+                let isPro = await MainActor.run { ProEntitlementStore.shared.isPro }
                 let taste = await MainActor.run { TasteProfileStore.shared.snapshotForFeedRefresh() }
-                let feed = await OnlineCatalog.shared.discoveryFeed(for: market, taste: taste)
+                let feed = await OnlineCatalog.shared.discoveryFeed(for: market, taste: taste, isPro: isPro)
                 await MainActor.run {
                     TasteProfileStore.shared.recordHomeImpressions(feed.recommendations.prefix(6).map(\.id))
                 }
@@ -44,6 +45,7 @@ struct AppShellView: View {
         ) { tabs }
         .onAppear {
             ProEntitlementStore.shared.start()
+            MusicSourceStore.shared.syncStreamAuthHeaders()
             cachedLyricsCount = LyricsCacheStore.shared.cachedTrackCount
         }
         .onChange(of: scenePhase) { _, phase in
@@ -81,10 +83,10 @@ struct AppShellView: View {
                     .frame(width: 44, height: 44)
                     .background(PlayerTheme.accent, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
                 VStack(alignment: .leading, spacing: 3) {
-                    Text(isPro ? String(localized: "爱乐之城 Pro · 终身版已激活") : String(localized: "升级爱乐之城 Pro 终身版"))
+                    Text(isPro ? String(localized: "爱乐之城 Pro · 月度会员已生效") : String(localized: "升级爱乐之城 Pro · $9.9/月"))
                         .font(.headline)
                         .foregroundStyle(.primary)
-                    Text(isPro ? String(localized: "全部均衡器、皮肤与歌词高级功能已解锁") : String(localized: "一次买断，解锁均衡器、磁带机、歌词卡片与无限歌单"))
+                    Text(isPro ? String(localized: "全曲无损曲库、网盘 NAS 源及全部高级功能已解锁") : String(localized: "畅听完整无损曲库、Audius、实时电台、网盘 NAS 源与均衡器"))
                         .font(.caption)
                         .foregroundStyle(.secondary)
                         .lineLimit(2)
@@ -117,6 +119,11 @@ struct AppShellView: View {
 
             OnlineCatalogSearchView(model: container.libraryModel, initialResults: initialOnlineResults)
                 .tabItem { Label("搜索", systemImage: "magnifyingglass") }.tag(2)
+
+            NavigationStack {
+                MusicSourcesView(library: container.libraryModel)
+            }
+            .tabItem { Label("源", systemImage: "externaldrive.connected.to.line.below") }.tag(3)
 
             NavigationStack {
                 List {
@@ -174,7 +181,7 @@ struct AppShellView: View {
                 .safeAreaInset(edge: .bottom) { Color.clear.frame(height: 72) }
             }
             .tabItem { Label("我的", systemImage: "person.crop.circle") }
-            .tag(3)
+            .tag(4)
         }
         .tint(PlayerTheme.accent)
         .modifier(AdaptiveTabNavigation())
@@ -209,17 +216,17 @@ struct AppShellView: View {
                 LabeledContent(
                     "当前状态",
                     value: ProEntitlementStore.shared.isPro
-                        ? String(localized: "终身版已激活")
+                        ? String(localized: "月度会员已生效")
                         : String(localized: "免费版")
                 )
-                Button(ProEntitlementStore.shared.isPro ? String(localized: "查看 Pro 权益") : String(localized: "升级爱乐之城 Pro 终身版")) {
+                Button(ProEntitlementStore.shared.isPro ? String(localized: "查看 Pro 权益") : String(localized: "升级爱乐之城 Pro · $9.9/月")) {
                     showPaywall = true
                 }
                 Button("恢复购买") {
                     Task {
                         let restored = await ProEntitlementStore.shared.restorePurchases()
                         ToastCenter.shared.show(
-                            restored ? String(localized: "已恢复爱乐之城 Pro 终身版权限") : String(localized: "未查询到当前账号的买断记录"),
+                            restored ? String(localized: "已恢复爱乐之城 Pro 月度会员权限") : String(localized: "未查询到当前账号的有效订阅"),
                             systemImage: restored ? "checkmark.seal.fill" : "info.circle"
                         )
                     }

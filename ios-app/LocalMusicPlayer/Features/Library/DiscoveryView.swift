@@ -5,11 +5,13 @@ struct DiscoveryView: View {
     @Bindable var recommendations: DiscoveryModel
     @Bindable var library: LibraryModel
     let openSearch: () -> Void
+    @Bindable private var proStore: ProEntitlementStore = .shared
     @State private var previewError: String?
     @State private var selectedShelf: DiscoveryShelf?
     @State private var selectedGroup: DiscoveryGroup?
     @State private var selectedCategory: DiscoveryCategory?
     @State private var showSearch = false
+    @State private var showPaywall = false
 
     private let mint = PlayerTheme.accent.opacity(0.13)
 
@@ -40,13 +42,18 @@ struct DiscoveryView: View {
             VStack(alignment: .leading, spacing: 22) {
                 header
                     .zIndex(2)
-                categoryPillsBar
+                if proStore.isPro {
+                    categoryPillsBar
+                }
                 if let featured = recommendations.tracks.first {
                     featuredCard(featured)
+                    if !proStore.isPro {
+                        freeProUpgradeCard
+                    }
                     if !recommendations.shelves.isEmpty {
                         shortcuts
                     }
-                    if !recentTracks.isEmpty {
+                    if proStore.isPro, !recentTracks.isEmpty {
                         recentPlayedSection
                     }
                     if !pagedRecommendations.isEmpty {
@@ -54,7 +61,11 @@ struct DiscoveryView: View {
                     }
                     if !recommendations.shelves.isEmpty {
                         ForEach(recommendations.shelves) { shelf in
-                            shelfSection(shelf)
+                            if proStore.isPro {
+                                shelfSection(shelf)
+                            } else {
+                                shelfRow(shelf)
+                            }
                         }
                     }
                     if recommendations.isUnavailable {
@@ -62,6 +73,9 @@ struct DiscoveryView: View {
                             .font(.footnote).foregroundStyle(.secondary)
                     }
                 } else {
+                    if !proStore.isPro {
+                        freeProUpgradeCard
+                    }
                     emptyState
                 }
             }
@@ -82,7 +96,13 @@ struct DiscoveryView: View {
                 }
             }
         }
+        .onReceive(NotificationCenter.default.publisher(for: .proEntitlementChanged)) { _ in
+            Task { await recommendations.reloadForSubscriptionChange() }
+        }
         .refreshable { await recommendations.refresh() }
+        .sheet(isPresented: $showPaywall) {
+            ProPaywallView(highlightedFeature: .fullCatalog, store: proStore)
+        }
         .alert("提示", isPresented: Binding(
             get: { previewError != nil },
             set: { if !$0 { previewError = nil } }
@@ -118,7 +138,7 @@ struct DiscoveryView: View {
             groupTracks(group)
         }
         .navigationDestination(item: $selectedCategory) { category in
-            CategoryTracksView(category: category, library: library)
+            CategoryTracksView(category: category, library: library, isPro: proStore.isPro)
         }
         .navigationDestination(isPresented: $showSearch) {
             OnlineCatalogSearchView(
@@ -127,6 +147,36 @@ struct DiscoveryView: View {
                 autoFocus: true
             )
         }
+    }
+
+    private var freeProUpgradeCard: some View {
+        Button {
+            showPaywall = true
+        } label: {
+            HStack(spacing: 12) {
+                Image(systemName: "crown.fill")
+                    .font(.headline)
+                    .foregroundStyle(.white)
+                    .frame(width: 40, height: 40)
+                    .background(PlayerTheme.accent, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("升级爱乐之城 Pro · $9.9/月")
+                        .font(.subheadline.weight(.bold))
+                        .foregroundStyle(.primary)
+                    Text("解锁完整无损曲库、Audius、全球实时电台与网盘 NAS 音乐源")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(2)
+                }
+                Spacer(minLength: 0)
+                Image(systemName: "chevron.right")
+                    .font(.caption.bold())
+                    .foregroundStyle(.secondary)
+            }
+            .padding(14)
+            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+        }
+        .buttonStyle(.plain)
     }
 
     private var header: some View {
@@ -722,6 +772,7 @@ struct DiscoveryView: View {
 private struct CategoryTracksView: View {
     let category: DiscoveryCategory
     @Bindable var library: LibraryModel
+    let isPro: Bool
     @State private var tracks: [CatalogTrack] = []
     @State private var isLoading = true
 
@@ -797,7 +848,7 @@ private struct CategoryTracksView: View {
         .navigationBarTitleDisplayMode(.inline)
         .task(id: category.id) {
             isLoading = true
-            tracks = await OnlineCatalog.shared.tracks(forCategory: category)
+            tracks = await OnlineCatalog.shared.tracks(forCategory: category, isPro: isPro)
             isLoading = false
         }
     }

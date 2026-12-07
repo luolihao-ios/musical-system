@@ -1,5 +1,6 @@
 import StoreKit
 import SwiftUI
+import UIKit
 
 @MainActor
 struct ProPaywallView: View {
@@ -14,6 +15,7 @@ struct ProPaywallView: View {
                     heroHeader
                     featuresList
                     purchaseSection
+                    subscriptionDisclosure
                     footerLinks
                 }
                 .padding(20)
@@ -36,7 +38,7 @@ struct ProPaywallView: View {
     private var heroHeader: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 8) {
-                Label("终身买断 · 无自动续费", systemImage: "crown.fill")
+                Label("月度订阅 · $9.9/月", systemImage: "crown.fill")
                     .font(.caption.weight(.bold))
                     .foregroundStyle(.white)
                     .padding(.horizontal, 10)
@@ -44,9 +46,9 @@ struct ProPaywallView: View {
                     .background(PlayerTheme.accent, in: Capsule())
                 Spacer()
             }
-            Text("一次买断，永久解锁全部专业播放器功能")
+            Text("订阅 Pro，畅听完整无损曲库与云端音乐源")
                 .font(.title2.bold())
-            Text("涵盖专业音频均衡器、拟物磁带机皮肤与主题配色、双语歌词卡片及无限本地歌单管理工具。")
+            Text("解锁全曲无损播放、Audius 免费全曲、Radio Browser 实时电台、WebDAV / NAS 网盘曲库、Apple MusicKit、10 段均衡器与磁带机皮肤。")
                 .font(.subheadline)
                 .foregroundStyle(.secondary)
         }
@@ -92,17 +94,23 @@ struct ProPaywallView: View {
     private var purchaseSection: some View {
         VStack(spacing: 12) {
             if store.isPro {
-                Label("已解锁爱乐之城 Pro 终身版", systemImage: "checkmark.seal.fill")
+                Label("爱乐之城 Pro 月度会员已生效", systemImage: "checkmark.seal.fill")
                     .font(.headline)
                     .foregroundStyle(PlayerTheme.accent)
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 14)
                     .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+
+                Button("管理订阅") {
+                    Task { await openManageSubscriptions() }
+                }
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(PlayerTheme.accent)
             } else {
                 Button {
                     Task {
-                        if await store.purchaseLifetime() {
-                            ToastCenter.shared.show(String(localized: "已解锁爱乐之城 Pro 终身版"), systemImage: "crown.fill")
+                        if await store.purchaseSubscription() {
+                            ToastCenter.shared.show(String(localized: "已开通爱乐之城 Pro 月度会员"), systemImage: "crown.fill")
                             dismiss()
                         }
                     }
@@ -121,13 +129,13 @@ struct ProPaywallView: View {
                 }
                 .buttonStyle(.plain)
                 .disabled(store.isPurchasing)
-                .accessibilityIdentifier("pro.purchase.lifetime")
+                .accessibilityIdentifier("pro.purchase.subscription")
             }
 
             Button {
                 Task {
                     if await store.restorePurchases() {
-                        ToastCenter.shared.show(String(localized: "已恢复爱乐之城 Pro 终身版权限"), systemImage: "checkmark.circle.fill")
+                        ToastCenter.shared.show(String(localized: "已恢复爱乐之城 Pro 月度会员权限"), systemImage: "checkmark.circle.fill")
                         dismiss()
                     }
                 }
@@ -152,16 +160,32 @@ struct ProPaywallView: View {
 
     private var ctaTitle: String {
         if let price = store.product?.displayPrice {
-            return String(format: NSLocalizedString("立即终身买断（%@）", comment: ""), price)
+            return String(format: NSLocalizedString("立即订阅 Pro（%@/月）", comment: ""), price)
         }
-        return String(localized: "立即终身买断")
+        return String(localized: "立即订阅 Pro（$9.9/月）")
+    }
+
+    private var subscriptionDisclosure: some View {
+        Text(
+            String(
+                format: NSLocalizedString("订阅方案：爱乐之城 Pro 月度会员（1 个月自动续费，%@/月）。确认购买后将向 Apple ID 账户扣款；当前周期结束前 24 小时内自动续订，可随时在系统设置「Apple ID 订阅」中取消。", comment: ""),
+                store.product?.displayPrice ?? "$9.9"
+            )
+        )
+            .font(.caption2)
+            .foregroundStyle(.secondary)
+            .multilineTextAlignment(.center)
+            .frame(maxWidth: .infinity)
     }
 
     private var footerLinks: some View {
-        HStack(spacing: 18) {
+        HStack(spacing: 16) {
             Spacer()
             if let privacy = URL(string: "https://luolihao-ios.github.io/musical-system/privacy/") {
                 Link("隐私政策", destination: privacy)
+            }
+            if let terms = URL(string: "https://www.apple.com/legal/internet-services/itunes/dev/stdeula/") {
+                Link("使用条款", destination: terms)
             }
             if let support = URL(string: "https://luolihao-ios.github.io/musical-system/support/") {
                 Link("技术支持", destination: support)
@@ -170,5 +194,15 @@ struct ProPaywallView: View {
         }
         .font(.caption)
         .foregroundStyle(.secondary)
+    }
+
+    private func openManageSubscriptions() async {
+        guard let windowScene = UIApplication.shared.connectedScenes
+            .compactMap({ $0 as? UIWindowScene })
+            .first(where: { $0.activationState == .foregroundActive })
+            ?? UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }).first else {
+            return
+        }
+        try? await AppStore.showManageSubscriptions(in: windowScene)
     }
 }

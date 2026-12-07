@@ -1,2 +1,3 @@
 "CFBundleDisplayName" = "La La Land";
 "NSAppleMusicUsageDescription" = "La La Land accède uniquement à la musique disponible sur cet appareil pour la lire localement.";
+"NSLocalNetworkUsageDescription" = "La La Land utilise le réseau local pour détecter et connecter vos serveurs NAS, WebDAV, Navidrome, Emby ou Jellyfin.";

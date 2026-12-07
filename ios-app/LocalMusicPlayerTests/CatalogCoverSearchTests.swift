@@ -25,21 +25,21 @@ final class CatalogCoverSearchTests: XCTestCase {
 
     func testChineseImportsQueryDomesticSourcesFirstUsingOnlyCatalogHosts() async throws {
         let fixture = CoverHTTPFixtures(image: imageData())
-        let service = CatalogCoverSearch(transport: fixture, jamendoClientID: { "fixture-client" })
+        let service = CatalogCoverSearch(transport: fixture)
         let result = try await service.findCover(MusicResourceQuery(title: "无匹配中文歌", artist: "", album: "", duration: 0))
         XCTAssertNil(result)
         let requests = await fixture.requests
         XCTAssertEqual(Set(requests.prefix(3).compactMap { $0.url?.host }), ["music.163.com", "c.y.qq.com", "mobilecdn.kugou.com"])
-        XCTAssertEqual(Set(requests.compactMap { $0.url?.host }), ["music.163.com", "c.y.qq.com", "mobilecdn.kugou.com", "itunes.apple.com", "musicbrainz.org", "api.jamendo.com", "archive.org"])
+        XCTAssertEqual(Set(requests.compactMap { $0.url?.host }), ["music.163.com", "c.y.qq.com", "mobilecdn.kugou.com", "itunes.apple.com", "musicbrainz.org", "archive.org"])
         XCTAssertTrue(requests.allSatisfy { $0.value(forHTTPHeaderField: "Authorization") == nil })
     }
 
     func testEnglishImportsQueryForeignSourcesFirstAndStillCrossFallback() async throws {
         let fixture = CoverHTTPFixtures(image: imageData())
-        let service = CatalogCoverSearch(transport: fixture, jamendoClientID: { "fixture-client" })
+        let service = CatalogCoverSearch(transport: fixture)
         _ = try await service.findCover(MusicResourceQuery(title: "Unknown English Song", artist: "周深", album: "", duration: 0))
         let requests = await fixture.requests
-        XCTAssertEqual(Set(requests.prefix(3).compactMap { $0.url?.host }), ["itunes.apple.com", "musicbrainz.org", "api.jamendo.com"])
+        XCTAssertEqual(Set(requests.prefix(3).compactMap { $0.url?.host }), ["itunes.apple.com", "musicbrainz.org", "archive.org"])
         XCTAssertTrue(requests.contains { $0.url?.host == "music.163.com" })
         let archiveIndex = try XCTUnwrap(requests.firstIndex { $0.url?.host == "archive.org" })
         let domesticIndex = try XCTUnwrap(requests.firstIndex { $0.url?.host == "music.163.com" })
@@ -111,23 +111,13 @@ final class CatalogCoverSearchTests: XCTestCase {
     }
 
     func testOtherProvidersParseTheirOwnCoverResponses() async throws {
-        for provider in [CoverProvider.qq, .kugou, .musicbrainz, .jamendo, .archive] {
+        for provider in [CoverProvider.qq, .kugou, .musicbrainz, .archive] {
             let fixture = CoverHTTPFixtures(mode: .otherProviders, image: imageData())
-            let service = CatalogCoverSearch(transport: fixture, providers: [provider], jamendoClientID: { "fixture-client" })
+            let service = CatalogCoverSearch(transport: fixture, providers: [provider])
             let result = try await service.findCover(MusicResourceQuery(title: "Example Song", artist: "Artist", album: "Album", duration: 999))
             XCTAssertEqual(result?.provider, provider.rawValue, "\(provider) 必须解析自身响应中的封面")
             XCTAssertNotNil(result.flatMap { UIImage(data: $0.data) })
         }
-    }
-
-    func testUnconfiguredJamendoMakesNoRequestAndDoesNotBlockArchive() async throws {
-        let fixture = CoverHTTPFixtures(mode: .otherProviders, image: imageData())
-        let service = CatalogCoverSearch(transport: fixture, providers: [.jamendo, .archive], jamendoClientID: { nil })
-        let result = try await service.findCover(MusicResourceQuery(title: "Example Song", artist: "Artist", album: "Album", duration: 0))
-        XCTAssertEqual(result?.provider, "archive")
-        XCTAssertNotNil(result.flatMap { UIImage(data: $0.data) })
-        let requests = await fixture.requests
-        XCTAssertFalse(requests.contains { $0.url?.host == "api.jamendo.com" })
     }
 
     func testSlowLookupIsCancelledWithinOverallBudget() async throws {
@@ -183,7 +173,6 @@ private actor CoverHTTPFixtures: CoverHTTPTransport {
                 if url.path == "/api/v3/album/info" { return Data(#"{"data":{"albumname":"Album","imgurl":"http://imge.kugou.com/stdmusic/{size}/cover.jpg"}}"#.utf8) }
                 return Data(#"{"data":{"info":[{"songname":"Example Song","singername":"Artist","album_id":42}]}}"#.utf8)
             case "musicbrainz.org": return Data(#"{"recordings":[{"title":"Example Song","artist-credit":[{"name":"Artist"}],"releases":[{"id":"12345678-1234-1234-1234-123456789012","title":"Album"}]}]}"#.utf8)
-            case "api.jamendo.com": return Data(#"{"headers":{"status":"success"},"results":[{"name":"Example Song","artist_name":"Artist","album_name":"Album","image":"https://example.org/cover.png"}]}"#.utf8)
             case "archive.org":
                 if url.path.hasPrefix("/download/") { return image }
                 if url.path.hasPrefix("/metadata/") { return Data(#"{"files":[{"name":"cover.jpg","format":"JPEG"}]}"#.utf8) }

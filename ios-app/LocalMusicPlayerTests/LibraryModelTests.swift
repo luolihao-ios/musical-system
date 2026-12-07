@@ -68,7 +68,7 @@ final class LibraryModelTests: XCTestCase {
         let model = LibraryModel(store: store,
             fileImporter: ImportedCoverFixture(record: track(id: "downloaded", title: "Embedded", artist: "Old")),
             systemImporter: FakeSystemImporter(result: .imported([])), playback: FakeLibraryPlayback(), catalog: provider)
-        let song = CatalogTrack(id: "jamendo-12", title: "Provider Song", artist: "Provider Artist",
+        let song = CatalogTrack(id: "archive-12", title: "Provider Song", artist: "Provider Artist",
             audioURL: URL(string: "https://example.org/song.mp3")!, license: .publicDomain)
         let first = Task { await model.downloadCatalogTrack(song) }
         while await provider.count == 0 { await Task.yield() }
@@ -89,7 +89,7 @@ final class LibraryModelTests: XCTestCase {
         let model = LibraryModel(store: try makeStore(),
             fileImporter: ImportedCoverFixture(record: track(id: "retry", title: "Song", artist: "A")),
             systemImporter: FakeSystemImporter(result: .imported([])), playback: FakeLibraryPlayback(), catalog: provider)
-        let song = CatalogTrack(id: "jamendo-retry", title: "Song", artist: "A",
+        let song = CatalogTrack(id: "archive-retry", title: "Song", artist: "A",
             audioURL: URL(string: "https://example.org/song.mp3")!, license: .publicDomain)
         let first = Task { await model.downloadCatalogTrack(song) }
         while await provider.count == 0 { await Task.yield() }
@@ -116,7 +116,7 @@ final class LibraryModelTests: XCTestCase {
         let store = try makeStore()
         let model = LibraryModel(store: store, fileImporter: ImportedCoverFixture(record: incoming),
             systemImporter: FakeSystemImporter(result: .imported([])), playback: FakeLibraryPlayback())
-        let catalog = CatalogTrack(id: "jamendo-9", title: "Song - Live", artist: "A - B",
+        let catalog = CatalogTrack(id: "archive-9", title: "Song - Live", artist: "A - B",
             audioURL: URL(string: "https://example.org/song.mp3")!, license: .publicDomain)
         try await model.importCatalogTrack(catalog, audioURL: root.appendingPathComponent("download.mp3"), artworkURL: cover)
         let saved = try XCTUnwrap(store.track(id: "provider-song"))
@@ -129,7 +129,7 @@ final class LibraryModelTests: XCTestCase {
     func testEmptyCatalogImportIsFailureNotCompletedDownload() async throws {
         let model = LibraryModel(store: try makeStore(), fileImporter: FakeFileImporter(),
             systemImporter: FakeSystemImporter(result: .imported([])), playback: FakeLibraryPlayback())
-        let catalog = CatalogTrack(id: "jamendo-9", title: "Song", artist: "A",
+        let catalog = CatalogTrack(id: "archive-9", title: "Song", artist: "A",
             audioURL: URL(string: "https://example.org/song.mp3")!, license: .publicDomain)
         do {
             try await model.importCatalogTrack(catalog, audioURL: URL(fileURLWithPath: "/download.mp3"), artworkURL: nil)

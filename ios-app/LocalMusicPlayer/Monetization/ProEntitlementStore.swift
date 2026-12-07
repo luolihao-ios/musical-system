@@ -2,7 +2,13 @@ import Foundation
 import Observation
 import StoreKit
 
+extension Notification.Name {
+    static let proEntitlementChanged = Notification.Name("aiyue.pro.entitlement.changed")
+}
+
 enum ProFeature: String, CaseIterable, Identifiable, Sendable {
+    case fullCatalog
+    case cloudSources
     case equalizer
     case premiumSkins
     case lyricsPro
@@ -12,6 +18,8 @@ enum ProFeature: String, CaseIterable, Identifiable, Sendable {
 
     var title: String {
         switch self {
+        case .fullCatalog: String(localized: "完整无损在线曲库与实时电台")
+        case .cloudSources: String(localized: "网盘、NAS 云曲库与 Apple Music")
         case .equalizer: String(localized: "10 段均衡器与倍速")
         case .premiumSkins: String(localized: "复古磁带机与自定义主题色")
         case .lyricsPro: String(localized: "双语歌词、字号与歌词卡片分享")
@@ -21,8 +29,10 @@ enum ProFeature: String, CaseIterable, Identifiable, Sendable {
 
     var subtitle: String {
         switch self {
+        case .fullCatalog: String(localized: "只接入全曲可完整播放歌曲，集成 Audius 免费全曲与 Radio Browser 全球实时电台")
+        case .cloudSources: String(localized: "直连 WebDAV / AList、Navidrome、Subsonic、Emby、飞牛、Jellyfin、Google Drive 与 MusicKit")
         case .equalizer: String(localized: "内置流行/摇滚/人声等 7 套预设，支持 0.5x–2.0x 变速不变调")
-        case .premiumSkins: String(localized: "解锁拟物磁带机播放器皮肤与 4 款精选主题强调色")
+        case .premiumSkins: String(localized: "解锁拟物磁带机播放器皮肤与 5 套精选主题强调色")
         case .lyricsPro: String(localized: "双语译文同屏、四档歌词字号切换与高清海报卡片分享")
         case .libraryPro: String(localized: "突破 3 个自建歌单限制，支持 1–180 分钟任意定时")
         }
@@ -30,6 +40,8 @@ enum ProFeature: String, CaseIterable, Identifiable, Sendable {
 
     var systemImage: String {
         switch self {
+        case .fullCatalog: "hifispeaker.2.fill"
+        case .cloudSources: "externaldrive.connected.to.line.below"
         case .equalizer: "slider.vertical.3"
         case .premiumSkins: "recordingtape"
         case .lyricsPro: "text.quote"
@@ -42,9 +54,9 @@ enum ProFeature: String, CaseIterable, Identifiable, Sendable {
 @Observable
 final class ProEntitlementStore {
     static let shared = ProEntitlementStore()
-    static let lifetimeProductID = "com.luolihao.musicalsystem.pro.lifetime"
+    static let monthlySubscriptionProductID = "com.luolihao.musicalsystem.pro.monthly"
     static let freeCustomPlaylistLimit = 3
-    nonisolated static let proCacheKey = "monetization.pro.lifetime.unlocked"
+    nonisolated static let proCacheKey = "monetization.pro.subscription.active"
 
     nonisolated static var cachedIsPro: Bool {
         UserDefaults.standard.bool(forKey: proCacheKey)
@@ -83,8 +95,8 @@ final class ProEntitlementStore {
             for await verification in Transaction.updates {
                 guard let self else { break }
                 if case .verified(let transaction) = verification,
-                   transaction.productID == Self.lifetimeProductID {
-                    self.applyEntitlement(transaction.revocationDate == nil)
+                   transaction.productID == Self.monthlySubscriptionProductID {
+                    self.applyEntitlement(Self.isTransactionActive(transaction))
                     await transaction.finish()
                 }
             }
@@ -95,15 +107,27 @@ final class ProEntitlementStore {
         }
     }
 
+    nonisolated static func isTransactionActive(_ transaction: Transaction, now: Date = .now) -> Bool {
+        guard transaction.revocationDate == nil else { return false }
+        if let expirationDate = transaction.expirationDate {
+            return expirationDate > now
+        }
+        return true
+    }
+
     func canUse(_ feature: ProFeature) -> Bool {
         _ = feature
         return isPro
     }
 
     func applyEntitlement(_ unlocked: Bool) {
+        let changed = isPro != unlocked
         isPro = unlocked
         if !hasFixedOverride {
             defaults.set(unlocked, forKey: Self.proCacheKey)
+        }
+        if changed {
+            NotificationCenter.default.post(name: .proEntitlementChanged, object: nil)
         }
     }
 
@@ -112,7 +136,7 @@ final class ProEntitlementStore {
         isLoadingProduct = true
         defer { isLoadingProduct = false }
         do {
-            let products = try await Product.products(for: [Self.lifetimeProductID])
+            let products = try await Product.products(for: [Self.monthlySubscriptionProductID])
             product = products.first
         } catch {
             statusMessage = error.localizedDescription
@@ -124,8 +148,8 @@ final class ProEntitlementStore {
         var unlocked = false
         for await result in Transaction.currentEntitlements {
             if case .verified(let transaction) = result,
-               transaction.productID == Self.lifetimeProductID,
-               transaction.revocationDate == nil {
+               transaction.productID == Self.monthlySubscriptionProductID,
+               Self.isTransactionActive(transaction) {
                 unlocked = true
                 break
             }
@@ -134,14 +158,14 @@ final class ProEntitlementStore {
     }
 
     @discardableResult
-    func purchaseLifetime() async -> Bool {
+    func purchaseSubscription() async -> Bool {
         guard !isPurchasing else { return false }
         statusMessage = nil
         if product == nil {
             await loadProduct()
         }
         guard let product else {
-            statusMessage = String(localized: "内购商品正在准备中，请稍后再试或使用“恢复购买”")
+            statusMessage = String(localized: "订阅商品正在准备中，请稍后再试或使用“恢复购买”")
             return false
         }
         isPurchasing = true
@@ -152,9 +176,9 @@ final class ProEntitlementStore {
             case .success(let verification):
                 switch verification {
                 case .verified(let transaction):
-                    applyEntitlement(true)
+                    applyEntitlement(Self.isTransactionActive(transaction))
                     await transaction.finish()
-                    statusMessage = String(localized: "已解锁爱乐之城 Pro 终身版")
+                    statusMessage = String(localized: "已开通爱乐之城 Pro 月度会员")
                     return true
                 case .unverified:
                     statusMessage = String(localized: "购买凭证校验失败，请重试")
@@ -163,7 +187,7 @@ final class ProEntitlementStore {
             case .userCancelled:
                 return false
             case .pending:
-                statusMessage = String(localized: "购买正在等待系统确认，完成后将自动生效")
+                statusMessage = String(localized: "订阅正在等待系统确认，完成后将自动生效")
                 return false
             @unknown default:
                 return false
@@ -184,8 +208,8 @@ final class ProEntitlementStore {
             try await AppStore.sync()
             await refreshEntitlements()
             statusMessage = isPro
-                ? String(localized: "已恢复爱乐之城 Pro 终身版权限")
-                : String(localized: "未查询到当前账号的买断记录")
+                ? String(localized: "已恢复爱乐之城 Pro 月度会员权限")
+                : String(localized: "未查询到当前账号的有效订阅")
             return isPro
         } catch {
             statusMessage = error.localizedDescription

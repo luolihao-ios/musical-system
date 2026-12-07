@@ -119,7 +119,7 @@ final class AVPlayerEngine: AudioEngine {
 
     func preload(url: URL) {
         guard !url.isFileURL, preloadedURL != url else { return }
-        let asset = AVURLAsset(url: url)
+        let asset = makeURLAsset(for: url)
         preloadedURL = url
         preloadedAsset = asset
         preloadedAt = Date()
@@ -248,13 +248,20 @@ final class AVPlayerEngine: AudioEngine {
                 preloadedAsset = nil
                 self.preloadedAt = nil
             }
-            item = AVPlayerItem(url: url)
+            item = AVPlayerItem(asset: makeURLAsset(for: url))
         }
         if !url.isFileURL {
             item.preferredForwardBufferDuration = 30
         }
         item.audioTimePitchAlgorithm = .spectral
         return item
+    }
+
+    private func makeURLAsset(for url: URL) -> AVURLAsset {
+        if let headers = StreamAuthRegistry.shared.headers(for: url), !headers.isEmpty {
+            return AVURLAsset(url: url, options: ["AVURLAssetHTTPHeaderFieldsKey": headers])
+        }
+        return AVURLAsset(url: url)
     }
 
     private func attachItemObservers(to item: AVPlayerItem, generation: UUID) {

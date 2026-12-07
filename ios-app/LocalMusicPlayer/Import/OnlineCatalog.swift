@@ -26,7 +26,7 @@ struct CatalogTrack: Identifiable, Sendable, Equatable, Hashable, Codable {
     let artworkURL: URL?
     let providerAllowsDownload: Bool?
     let isShortPreviewOverride: Bool?
-    var allowsDownload: Bool { license.allowsDownload && (providerAllowsDownload ?? (provider != "Jamendo")) }
+    var allowsDownload: Bool { license.allowsDownload && (providerAllowsDownload ?? true) }
     var isShortPreview: Bool { isShortPreviewOverride ?? provider.hasPrefix("iTunes") }
     init(
         id: String,
@@ -84,21 +84,24 @@ actor OnlineCatalog: CatalogDownloading {
         self.iTunesStorefront = iTunesStorefront
     }
 
-    func recommendations(for market: DiscoveryMarket) async -> [CatalogTrack] {
-        let clientID = UserDefaults.standard.string(forKey: "jamendoClientID") ?? ""
+    func recommendations(for market: DiscoveryMarket, isPro: Bool = ProEntitlementStore.cachedIsPro) async -> [CatalogTrack] {
         async let regional = try? searchNetEase(query: market.regionalQuery)
-        async let open = try? searchJamendo(query: market.openQuery, clientID: clientID)
-        let (regionalTracks, openTracks) = await (regional, open)
-        let openResults = openTracks ?? []
-        let combined = DiscoveryModel.playableTracks(
-            Array(openResults.prefix(6)) + (regionalTracks ?? []) + openResults
-        )
-        guard combined.isEmpty, !Task.isCancelled else { return combined }
-        return (try? await searchInternetArchive(query: market.openQuery, maxDocuments: 3)) ?? []
+        async let archive = try? searchInternetArchive(query: market.openQuery, maxDocuments: 3)
+        if isPro {
+            async let audius = try? OpenStreamingCatalog.shared.trendingAudius(limit: 10)
+            let (regionalTracks, audiusTracks, archiveTracks) = await (regional, audius, archive)
+            let combined = (audiusTracks ?? []) + (regionalTracks ?? []) + (archiveTracks ?? [])
+            return DiscoveryModel.playableTracks(Self.applySubscriptionTier(combined, isPro: true))
+        } else {
+            async let itunes = try? searchITunes(query: market.openQuery)
+            let (regionalTracks, itunesTracks, archiveTracks) = await (regional, itunes, archive)
+            let combined = (itunesTracks ?? []) + (regionalTracks ?? []) + (archiveTracks ?? [])
+            return DiscoveryModel.playableTracks(Self.applySubscriptionTier(combined, isPro: false))
+        }
     }
 
     private enum SearchSource: String, Sendable {
-        case jamendo, archive, netease, qq, kugou, itunes
+        case audius, archive, netease, qq, kugou, itunes
     }
 
     func suggest(query: String) async -> [String] {
@@ -154,14 +157,19 @@ actor OnlineCatalog: CatalogDownloading {
         return tracks.map { "\($0.title) \($0.artist)" }
     }
 
-    func search(query: String, onUpdate: (@MainActor @Sendable ([CatalogTrack]) -> Void)? = nil) async throws -> [CatalogTrack] {
+    func search(
+        query: String,
+        isPro: Bool = ProEntitlementStore.cachedIsPro,
+        onUpdate: (@MainActor @Sendable ([CatalogTrack]) -> Void)? = nil
+    ) async throws -> [CatalogTrack] {
         let keyword = query.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !keyword.isEmpty else { return [] }
-        let clientID = UserDefaults.standard.string(forKey: "jamendoClientID") ?? ""
-        let sources: [SearchSource] = (clientID.isEmpty ? [] : [.jamendo]) + [.archive, .netease, .qq, .kugou, .itunes]
+        let sources: [SearchSource] = isPro
+            ? [.audius, .netease, .archive, .qq, .kugou]
+            : [.netease, .itunes, .archive, .qq, .kugou]
         let completed = await withTaskGroup(of: (SearchSource, [CatalogTrack]?).self) { group in
             for source in sources {
-                group.addTask { (source, await self.searchSource(source, query: keyword, clientID: clientID)) }
+                group.addTask { (source, await self.searchSource(source, query: keyword)) }
             }
             var results: [SearchSource: [CatalogTrack]] = [:]
             for await (source, tracks) in group {
@@ -169,7 +177,7 @@ actor OnlineCatalog: CatalogDownloading {
                 guard let tracks else { continue }
                 results[source] = tracks
                 if let onUpdate {
-                    let visible = Self.prioritizePlayable(sources.flatMap { results[$0] ?? [] })
+                    let visible = Self.applySubscriptionTier(sources.flatMap { results[$0] ?? [] }, isPro: isPro)
                     await onUpdate(visible)
                 }
             }
@@ -177,13 +185,14 @@ actor OnlineCatalog: CatalogDownloading {
         }
         try Task.checkCancellation()
         guard !completed.isEmpty else { throw URLError(.cannotLoadFromNetwork) }
-        return Self.prioritizePlayable(sources.flatMap { completed[$0] ?? [] })
+        return Self.applySubscriptionTier(sources.flatMap { completed[$0] ?? [] }, isPro: isPro)
     }
 
     func similarTracks(
         to track: TrackSnapshot,
         excluding existingIDs: Set<String>,
-        taste: TasteSnapshot? = nil
+        taste: TasteSnapshot? = nil,
+        isPro: Bool = ProEntitlementStore.cachedIsPro
     ) async -> [CatalogTrack] {
         let effectiveTaste = taste ?? TasteSnapshot.neutral()
         let queries = RecommendationEngine.continuationQueries(for: track, taste: effectiveTaste)
@@ -208,23 +217,31 @@ actor OnlineCatalog: CatalogDownloading {
         }.count
 
         if playableUnseen < 5 {
-            let clientID = UserDefaults.standard.string(forKey: "jamendoClientID") ?? ""
-            async let jamendoTask = try? searchJamendo(query: primaryQuery, clientID: clientID)
-            async let itunesTask = try? searchITunes(query: primaryQuery)
-            let (jamendo, itunes) = await (jamendoTask, itunesTask)
-            candidates.append(contentsOf: (jamendo ?? []).map {
-                RecallCandidate(track: $0, channel: .exploration)
-            })
-            candidates.append(contentsOf: (itunes ?? []).map {
-                RecallCandidate(track: $0, channel: .dailyFresh)
-            })
+            if isPro {
+                async let audiusTask = try? OpenStreamingCatalog.shared.searchAudius(query: primaryQuery, limit: 10)
+                async let archiveTask = try? searchInternetArchive(query: primaryQuery, maxDocuments: 3)
+                let (audius, archive) = await (audiusTask, archiveTask)
+                candidates.append(contentsOf: (audius ?? []).map {
+                    RecallCandidate(track: $0, channel: .dailyFresh)
+                })
+                candidates.append(contentsOf: (archive ?? []).map {
+                    RecallCandidate(track: $0, channel: .exploration)
+                })
+            } else {
+                async let itunesTask = try? searchITunes(query: primaryQuery)
+                let itunes = await itunesTask
+                candidates.append(contentsOf: (itunes ?? []).map {
+                    RecallCandidate(track: $0, channel: .dailyFresh)
+                })
+            }
         }
 
-        let unseenFull = candidates.filter { !$0.track.isShortPreview && !existingIDs.contains($0.track.previewID) }
-        let unseenCandidates = unseenFull.isEmpty
-            ? candidates.filter { !existingIDs.contains($0.track.previewID) }
-            : unseenFull
-        return RecommendationEngine.rankAndDiversify(unseenCandidates, taste: effectiveTaste, limit: 10)
+        let unseenCandidates = candidates.filter { candidate in
+            guard !existingIDs.contains(candidate.track.previewID) else { return false }
+            return isPro ? !candidate.track.isShortPreview : true
+        }
+        let ranked = RecommendationEngine.rankAndDiversify(unseenCandidates, taste: effectiveTaste, limit: 15)
+        return Array(Self.applySubscriptionTier(ranked, isPro: isPro).prefix(10))
     }
 
     func resolveFreshPlayableTrack(title: String, artist: String) async -> CatalogTrack? {
@@ -237,22 +254,27 @@ actor OnlineCatalog: CatalogDownloading {
             if let full = netease.first(where: { $0.previewURL != nil && !$0.isShortPreview }) {
                 return full
             }
-            if let fallback = netease.first(where: { $0.previewURL != nil }) {
+            if !ProEntitlementStore.cachedIsPro, let fallback = netease.first(where: { $0.previewURL != nil }) {
                 return fallback
             }
         }
-        if let itunes = try? await searchITunes(query: keyword),
+        if let audius = try? await OpenStreamingCatalog.shared.searchAudius(query: keyword, limit: 5),
+           let fullAudius = audius.first(where: { $0.previewURL != nil }) {
+            return fullAudius
+        }
+        if !ProEntitlementStore.cachedIsPro,
+           let itunes = try? await searchITunes(query: keyword),
            let first = itunes.first(where: { $0.previewURL != nil }) {
             return first
         }
         return nil
     }
 
-    private func searchSource(_ source: SearchSource, query: String, clientID: String) async -> [CatalogTrack]? {
+    private func searchSource(_ source: SearchSource, query: String) async -> [CatalogTrack]? {
         do {
             let tracks: [CatalogTrack]
             switch source {
-            case .jamendo: tracks = try await searchJamendo(query: query, clientID: clientID)
+            case .audius: tracks = try await OpenStreamingCatalog.shared.searchAudius(query: query)
             case .archive: tracks = try await searchInternetArchive(query: query)
             case .netease: tracks = try await searchNetEase(query: query)
             case .qq: tracks = try await searchQQMusic(query: query)
@@ -268,6 +290,44 @@ actor OnlineCatalog: CatalogDownloading {
             }
             return nil
         }
+    }
+
+    nonisolated static func applySubscriptionTier(_ tracks: [CatalogTrack], isPro: Bool) -> [CatalogTrack] {
+        let ordered = prioritizePlayable(tracks)
+        let fullPlayable = ordered.filter { $0.previewURL != nil && !$0.isShortPreview }
+        let shortPlayable = ordered.filter { $0.previewURL != nil && $0.isShortPreview }
+        let unplayable = ordered.filter { $0.previewURL == nil }
+
+        if isPro {
+            // 订阅用户只接入可完整播放歌曲。
+            return fullPlayable + unplayable
+        }
+
+        // 未订阅用户：80% 可播曲目为试听版，20% 可播曲目可听全曲。
+        guard !shortPlayable.isEmpty else { return fullPlayable + unplayable }
+        guard !fullPlayable.isEmpty else { return shortPlayable + unplayable }
+
+        let targetFullCount = max(1, Int((Double(shortPlayable.count) / 4.0).rounded(.toNearestOrAwayFromZero)))
+        let cappedFull = Array(fullPlayable.prefix(targetFullCount))
+
+        var mixed: [CatalogTrack] = []
+        mixed.reserveCapacity(shortPlayable.count + cappedFull.count)
+        var shortIndex = 0
+        var fullIndex = 0
+        while shortIndex < shortPlayable.count {
+            let chunkEnd = min(shortIndex + 4, shortPlayable.count)
+            mixed.append(contentsOf: shortPlayable[shortIndex..<chunkEnd])
+            shortIndex = chunkEnd
+            if fullIndex < cappedFull.count {
+                mixed.append(cappedFull[fullIndex])
+                fullIndex += 1
+            }
+        }
+        while fullIndex < cappedFull.count {
+            mixed.append(cappedFull[fullIndex])
+            fullIndex += 1
+        }
+        return mixed + unplayable
     }
 
     nonisolated static func prioritizePlayable(_ tracks: [CatalogTrack]) -> [CatalogTrack] {
@@ -378,20 +438,6 @@ actor OnlineCatalog: CatalogDownloading {
         }
     }
 
-    private func searchJamendo(query: String, clientID: String) async throws -> [CatalogTrack] {
-        guard !clientID.isEmpty else { return [] }
-        var components = URLComponents(string: "https://api.jamendo.com/v3.0/tracks/")!
-        components.queryItems = [
-            .init(name: "client_id", value: clientID), .init(name: "format", value: "json"),
-            .init(name: "limit", value: "20"), .init(name: "search", value: query),
-            .init(name: "type", value: "single albumtrack"), .init(name: "imagesize", value: "500")
-        ]
-        var request = URLRequest(url: components.url!); request.timeoutInterval = 15
-        let (data, response) = try await session.data(for: request)
-        guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else { throw URLError(.badServerResponse) }
-        return try parseJamendo(data)
-    }
-
     private struct ArchiveSearchResponse: Decodable {
         struct Response: Decodable { let docs: [ArchiveDocument] }
         let response: Response
@@ -452,32 +498,49 @@ actor OnlineCatalog: CatalogDownloading {
         return (try? await searchNetEase(query: query)) ?? []
     }
 
-    private func preferFullLength(_ tracks: [CatalogTrack]) -> [CatalogTrack] {
-        let full = DiscoveryModel.playableTracks(tracks.filter { !$0.isShortPreview })
-        return full.isEmpty ? DiscoveryModel.playableTracks(tracks) : full
+    private func strictlyFullLength(_ tracks: [CatalogTrack]) -> [CatalogTrack] {
+        DiscoveryModel.playableTracks(tracks.filter { !$0.isShortPreview && $0.previewURL != nil })
     }
 
-    func tracks(forCategory category: DiscoveryCategory) async -> [CatalogTrack] {
+    private func freeMixedTracks(_ tracks: [CatalogTrack]) -> [CatalogTrack] {
+        DiscoveryModel.playableTracks(Self.applySubscriptionTier(tracks, isPro: false))
+    }
+
+    func tracks(forCategory category: DiscoveryCategory, isPro: Bool = ProEntitlementStore.cachedIsPro) async -> [CatalogTrack] {
         let hasCJK = category.query.unicodeScalars.contains { (0x4E00...0x9FFF).contains($0.value) }
-        if hasCJK {
-            let ne = (try? await searchNetEase(query: category.query)) ?? []
-            let preferred = preferFullLength(ne)
-            if !preferred.isEmpty { return preferred }
+        if isPro {
+            if hasCJK {
+                async let ne = try? searchNetEase(query: category.query)
+                async let audius = try? OpenStreamingCatalog.shared.searchAudius(query: category.query, limit: 8)
+                let (neTracks, aTracks) = await (ne, audius)
+                let full = strictlyFullLength((neTracks ?? []) + (aTracks ?? []))
+                if !full.isEmpty { return full }
+            }
+            async let audius = try? OpenStreamingCatalog.shared.searchAudius(query: category.query, limit: 12)
+            async let archive = try? searchInternetArchive(query: category.query, maxDocuments: 4)
+            let (audTracks, arcTracks) = await (audius, archive)
+            return strictlyFullLength((audTracks ?? []) + (arcTracks ?? []))
         }
-        let clientID = UserDefaults.standard.string(forKey: "jamendoClientID") ?? ""
-        async let jamendo = try? searchJamendo(query: category.query, clientID: clientID)
-        async let archive = try? searchInternetArchive(query: category.query, maxDocuments: 4)
+
+        async let ne = try? searchNetEase(query: category.query)
         async let itunes = try? searchITunes(query: category.query)
-        let (jTracks, aTracks, iTracks) = await (jamendo, archive, itunes)
-        let full = DiscoveryModel.playableTracks((jTracks ?? []) + (aTracks ?? []))
-        return full.isEmpty ? DiscoveryModel.playableTracks(iTracks ?? []) : full
+        async let archive = try? searchInternetArchive(query: category.query, maxDocuments: 2)
+        let (nTracks, iTracks, aTracks) = await (ne, itunes, archive)
+        return freeMixedTracks((iTracks ?? []) + (nTracks ?? []) + (aTracks ?? []))
     }
 
-    func discoveryFeed(for market: DiscoveryMarket, taste: TasteSnapshot? = nil) async -> DiscoveryFeed {
+    func discoveryFeed(
+        for market: DiscoveryMarket,
+        taste: TasteSnapshot? = nil,
+        isPro: Bool = ProEntitlementStore.cachedIsPro
+    ) async -> DiscoveryFeed {
         let effectiveTaste = taste ?? TasteSnapshot.neutral()
         let plan = RecommendationEngine.recallPlan(for: market, taste: effectiveTaste)
         let isChineseMarket = ["CN", "TW", "HK", "MO"].contains(market.region.uppercased())
-        let clientID = UserDefaults.standard.string(forKey: "jamendoClientID") ?? ""
+
+        if !isPro {
+            return await freeDiscoveryFeed(for: market, plan: plan, taste: effectiveTaste, isChineseMarket: isChineseMarket)
+        }
 
         if isChineseMarket {
             async let coreResults = fetchNetEaseBatch(plan.coreQueries)
@@ -495,7 +558,10 @@ actor OnlineCatalog: CatalogDownloading {
             async let guofengTask = try? searchNetEase(query: "国风精选")
             async let jazzTask = try? searchNetEase(query: "爵士微醺")
             async let electroTask = try? searchNetEase(query: "电子纯音乐")
-            async let itunesResults = try? searchITunes(query: plan.itunesQuery)
+            async let audiusTask = try? OpenStreamingCatalog.shared.trendingAudius(limit: 12)
+            async let radioChineseTask = try? OpenStreamingCatalog.shared.fetchRadioStations(tag: "chinese", countryCode: "CN", limit: 8)
+            async let radioChillTask = try? OpenStreamingCatalog.shared.fetchRadioStations(tag: "chill", limit: 8)
+            async let radioJazzTask = try? OpenStreamingCatalog.shared.fetchRadioStations(tag: "jazz", limit: 8)
             async let openFallback = try? archiveGroups(query: nil, order: .popular, limit: 6)
 
             let (coreTracks, tagTracks, contextTracksOpt, fresh0Opt, fresh1Opt) =
@@ -504,12 +570,13 @@ actor OnlineCatalog: CatalogDownloading {
                 await (hotChartTask, newChartTask, classicChartTask, focusTask, nightTask)
             let (cantopopRaw, rnbRaw, guofengRaw, jazzRaw, electroRaw) =
                 await (cantopopTask, rnbTask, guofengTask, jazzTask, electroTask)
-            let (itunesOpt, archiveAlbums) = await (itunesResults, openFallback)
+            let (audiusOpt, radioChineseOpt, radioChillOpt, radioJazzOpt, archiveAlbums) =
+                await (audiusTask, radioChineseTask, radioChillTask, radioJazzTask, openFallback)
 
             let contextTracks = contextTracksOpt ?? []
             let fresh0Tracks = fresh0Opt ?? []
             let fresh1Tracks = fresh1Opt ?? []
-            let itunesTracks = itunesOpt ?? []
+            let audiusTracks = audiusOpt ?? []
             let albums = archiveAlbums ?? []
 
             var candidates: [RecallCandidate] = []
@@ -518,27 +585,24 @@ actor OnlineCatalog: CatalogDownloading {
             candidates.append(contentsOf: contextTracks.map { RecallCandidate(track: $0, channel: .timeContext) })
             candidates.append(contentsOf: fresh0Tracks.map { RecallCandidate(track: $0, channel: .dailyFresh) })
             candidates.append(contentsOf: fresh1Tracks.map { RecallCandidate(track: $0, channel: .exploration) })
+            candidates.append(contentsOf: audiusTracks.map { RecallCandidate(track: $0, channel: .dailyFresh) })
 
             let fullCandidates = candidates.filter { !$0.track.isShortPreview && $0.track.previewURL != nil }
-            let effectiveCandidates = fullCandidates.isEmpty
-                ? candidates + itunesTracks.map { RecallCandidate(track: $0, channel: plan.coreQueries.isEmpty ? .dailyFresh : .coreArtist) }
-                : fullCandidates
-
-            let rankedRecs = RecommendationEngine.rankAndDiversify(effectiveCandidates, taste: effectiveTaste, limit: 12)
-            let hotChartList = preferFullLength(hotChartRaw ?? fresh0Tracks)
-            let newChartList = preferFullLength(newChartRaw ?? tagTracks)
-            let classicChartList = preferFullLength(classicChartRaw ?? fresh1Tracks)
-            let calmList = preferFullLength(contextTracks)
-            let focusList = preferFullLength(focusRaw ?? contextTracks)
-            let nightList = preferFullLength(nightRaw ?? fresh1Tracks)
-            let folkList = preferFullLength(fresh1Tracks)
-            let pianoList = preferFullLength(tagTracks.isEmpty ? fresh0Tracks : tagTracks)
-            let popList = preferFullLength(hotChartList)
-            let cantopopList = preferFullLength(cantopopRaw ?? [])
-            let rnbList = preferFullLength(rnbRaw ?? [])
-            let guofengList = preferFullLength(guofengRaw ?? [])
-            let jazzList = preferFullLength(jazzRaw ?? [])
-            let electroList = preferFullLength(electroRaw ?? [])
+            let rankedRecs = RecommendationEngine.rankAndDiversify(fullCandidates, taste: effectiveTaste, limit: 12)
+            let hotChartList = strictlyFullLength(hotChartRaw ?? fresh0Tracks)
+            let newChartList = strictlyFullLength((newChartRaw ?? tagTracks) + audiusTracks)
+            let classicChartList = strictlyFullLength(classicChartRaw ?? fresh1Tracks)
+            let calmList = strictlyFullLength(contextTracks)
+            let focusList = strictlyFullLength(focusRaw ?? contextTracks)
+            let nightList = strictlyFullLength(nightRaw ?? fresh1Tracks)
+            let folkList = strictlyFullLength(fresh1Tracks)
+            let pianoList = strictlyFullLength(tagTracks.isEmpty ? fresh0Tracks : tagTracks)
+            let popList = hotChartList
+            let cantopopList = strictlyFullLength(cantopopRaw ?? [])
+            let rnbList = strictlyFullLength(rnbRaw ?? [])
+            let guofengList = strictlyFullLength(guofengRaw ?? [])
+            let jazzList = strictlyFullLength(jazzRaw ?? [])
+            let electroList = strictlyFullLength((electroRaw ?? []) + audiusTracks)
 
             let charts: [DiscoveryGroup] = [
                 .init(id: "popular", title: "华语热歌榜", tracks: hotChartList),
@@ -560,12 +624,12 @@ actor OnlineCatalog: CatalogDownloading {
                 .init(id: "genre-rnb", title: "都市 R&B", tracks: rnbList),
                 .init(id: "genre-guofeng", title: "国风精选", tracks: guofengList),
                 .init(id: "genre-jazz", title: "爵士微醺", tracks: jazzList),
-                .init(id: "genre-electro", title: "电子节拍", tracks: electroList)
+                .init(id: "genre-electro", title: "Audius 精选", tracks: electroList)
             ]
             let radios: [DiscoveryGroup] = [
-                .init(id: "radio-hot", title: "华语热播", tracks: hotChartList),
-                .init(id: "radio-calm", title: "轻松时刻", tracks: calmList + pianoList),
-                .init(id: "radio-folk", title: "民谣电台", tracks: folkList),
+                .init(id: "radio-live-cn", title: "华语实时电台", tracks: (radioChineseOpt ?? []).isEmpty ? hotChartList : (radioChineseOpt ?? [])),
+                .init(id: "radio-live-chill", title: "全球轻松电台", tracks: (radioChillOpt ?? []).isEmpty ? (calmList + pianoList) : (radioChillOpt ?? [])),
+                .init(id: "radio-live-jazz", title: "爵士实时电台", tracks: (radioJazzOpt ?? []).isEmpty ? jazzList : (radioJazzOpt ?? [])),
                 .init(id: "radio-night", title: "深夜钢琴", tracks: nightList)
             ]
             if !rankedRecs.isEmpty {
@@ -573,61 +637,99 @@ actor OnlineCatalog: CatalogDownloading {
                     .init(id: "chart", title: "热门榜单", groups: charts),
                     .init(id: "scenes", title: "场景歌单", groups: scenes),
                     .init(id: "genres", title: "曲风分类", groups: genres),
-                    .init(id: "radio", title: "风格电台", groups: radios),
-                    .init(id: "recent", title: "新歌与精选", groups: [.init(id: "newest", title: "新声发现", tracks: newChartList), .init(id: "pure-music", title: "轻音乐精选", tracks: pianoList)]),
+                    .init(id: "radio", title: "实时电台", groups: radios),
+                    .init(id: "recent", title: "Audius 与新声", groups: [
+                        .init(id: "audius-trending", title: "Audius 免费全曲", tracks: strictlyFullLength(audiusTracks)),
+                        .init(id: "newest", title: "新声发现", tracks: newChartList),
+                        .init(id: "pure-music", title: "轻音乐精选", tracks: pianoList)
+                    ]),
                     .init(id: "albums", title: "热门专辑", groups: albums)
                 ]).filtered()
             }
         }
 
-        async let jamendoOpen = try? searchJamendo(query: plan.freshQueries.first ?? market.openQuery, clientID: clientID)
-        async let itunesGlobal = try? searchITunes(query: plan.itunesQuery)
+        async let audiusOpen = try? OpenStreamingCatalog.shared.trendingAudius(limit: 12)
+        async let audiusCalm = try? OpenStreamingCatalog.shared.searchAudius(query: plan.contextQuery, limit: 10)
+        async let radioPop = try? OpenStreamingCatalog.shared.fetchRadioStations(tag: "pop", limit: 8)
+        async let radioJazz = try? OpenStreamingCatalog.shared.fetchRadioStations(tag: "jazz", limit: 8)
         async let popular = try? archiveGroups(query: nil, order: .popular, limit: 8)
         async let recent = try? archiveGroups(query: nil, order: .recent, limit: 5)
         async let gentle = try? archiveGroups(query: plan.contextQuery, order: .popular, limit: 4)
         async let electronic = try? archiveGroups(query: "electronic", order: .popular, limit: 4)
         async let jazz = try? archiveGroups(query: "jazz", order: .popular, limit: 4)
         async let folk = try? archiveGroups(query: "folk", order: .popular, limit: 4)
-        let (jamendoResult, itunesGlobalResult, topResult, freshResult, calmResult, electroResult, swingResult, folkResult) =
-            await (jamendoOpen, itunesGlobal, popular, recent, gentle, electronic, jazz, folk)
-        let jamendo = DiscoveryModel.playableTracks(jamendoResult ?? [])
-        let itunes = itunesGlobalResult ?? []
+        let (audiusResult, audiusCalmResult, radioPopResult, radioJazzResult, topResult, freshResult, calmResult, electroResult, swingResult, folkResult) =
+            await (audiusOpen, audiusCalm, radioPop, radioJazz, popular, recent, gentle, electronic, jazz, folk)
+        let audius = strictlyFullLength(audiusResult ?? [])
+        let audiusCalmList = strictlyFullLength(audiusCalmResult ?? [])
         let top = topResult ?? [], fresh = freshResult ?? [], calm = calmResult ?? []
         let electro = electroResult ?? [], swing = swingResult ?? [], folkGroups = folkResult ?? []
-        let chart = top.compactMap { $0.tracks.first }
-        let newest = fresh.compactMap { $0.tracks.first }
+        let chart = audius + top.compactMap { $0.tracks.first }
+        let newest = fresh.compactMap { $0.tracks.first } + audiusCalmList
         let scenes: [DiscoveryGroup] = [
-            .init(id: "calm", title: "轻松时刻", tracks: Array(jamendo.prefix(6)) + calm.compactMap { $0.tracks.first }),
+            .init(id: "calm", title: "轻松时刻", tracks: audiusCalmList + calm.compactMap { $0.tracks.first }),
             .init(id: "focus", title: "专注工作", tracks: calm.flatMap(\.tracks)),
             .init(id: "folk", title: "独立民谣", tracks: folkGroups.flatMap(\.tracks))
         ]
         let genres: [DiscoveryGroup] = [
             .init(id: "electronic", title: "电子节拍", tracks: electro.flatMap(\.tracks)),
             .init(id: "jazz", title: "爵士微醺", tracks: swing.flatMap(\.tracks)),
-            .init(id: "acoustic", title: "Acoustic", tracks: folkGroups.compactMap { $0.tracks.first })
+            .init(id: "audius", title: "Audius", tracks: audius)
         ]
         let radios: [DiscoveryGroup] = [
-            .init(id: "radio-calm", title: "轻松时刻", tracks: jamendo + calm.flatMap(\.tracks)),
-            .init(id: "radio-electronic", title: "电子节拍", tracks: electro.flatMap(\.tracks)),
-            .init(id: "radio-jazz", title: "爵士微醺", tracks: swing.flatMap(\.tracks))
+            .init(id: "radio-live-pop", title: "全球流行电台", tracks: (radioPopResult ?? []).isEmpty ? audius : (radioPopResult ?? [])),
+            .init(id: "radio-live-jazz", title: "爵士实时电台", tracks: (radioJazzResult ?? []).isEmpty ? swing.flatMap(\.tracks) : (radioJazzResult ?? [])),
+            .init(id: "radio-calm", title: "轻松时刻", tracks: audiusCalmList + calm.flatMap(\.tracks))
         ]
         var globalCandidates: [RecallCandidate] = []
-        globalCandidates.append(contentsOf: jamendo.map { RecallCandidate(track: $0, channel: .dailyFresh) })
+        globalCandidates.append(contentsOf: audius.map { RecallCandidate(track: $0, channel: .dailyFresh) })
         globalCandidates.append(contentsOf: calm.compactMap { $0.tracks.first }.map { RecallCandidate(track: $0, channel: .timeContext) })
         globalCandidates.append(contentsOf: chart.map { RecallCandidate(track: $0, channel: .dailyFresh) })
         globalCandidates.append(contentsOf: newest.map { RecallCandidate(track: $0, channel: .exploration) })
-        if globalCandidates.isEmpty {
-            globalCandidates.append(contentsOf: itunes.map { RecallCandidate(track: $0, channel: plan.coreQueries.isEmpty ? .dailyFresh : .coreArtist) })
-        }
         let rankedGlobal = RecommendationEngine.rankAndDiversify(globalCandidates, taste: effectiveTaste, limit: 12)
-        let finalGlobal = rankedGlobal.isEmpty ? (Array(jamendo.prefix(6)) + Array(scenes.flatMap(\.tracks).prefix(8)) + chart + newest) : rankedGlobal
+        let finalGlobal = rankedGlobal.isEmpty ? (Array(audius.prefix(6)) + Array(scenes.flatMap(\.tracks).prefix(8)) + chart + newest) : rankedGlobal
         return DiscoveryFeed(recommendations: finalGlobal, shelves: [
-            .init(id: "chart", title: "热门榜单", groups: [.init(id: "popular", title: "档案馆热门", tracks: chart), .init(id: "newest-chart", title: "最近收录", tracks: newest)]),
+            .init(id: "chart", title: "热门榜单", groups: [.init(id: "audius-top", title: "Audius 热榜全曲", tracks: audius), .init(id: "popular", title: "档案馆热门", tracks: chart), .init(id: "newest-chart", title: "最近收录", tracks: newest)]),
             .init(id: "scenes", title: "场景歌单", groups: scenes),
             .init(id: "genres", title: "曲风分类", groups: genres),
-            .init(id: "radio", title: "风格电台", groups: radios),
-            .init(id: "recent", title: "最近收录", groups: [.init(id: "newest", title: "最近收录", tracks: newest)]),
+            .init(id: "radio", title: "实时电台", groups: radios),
+            .init(id: "recent", title: "Audius 与新声", groups: [.init(id: "audius-picks", title: "Audius 免费全曲", tracks: audius), .init(id: "newest", title: "最近收录", tracks: newest)]),
             .init(id: "albums", title: "热门专辑", groups: top)
+        ]).filtered()
+    }
+
+    private func freeDiscoveryFeed(
+        for market: DiscoveryMarket,
+        plan: RecallPlan,
+        taste: TasteSnapshot,
+        isChineseMarket: Bool
+    ) async -> DiscoveryFeed {
+        async let neteaseMain = try? searchNetEase(query: isChineseMarket ? (plan.freshQueries.first ?? "华语热歌") : market.regionalQuery)
+        async let neteaseChill = try? searchNetEase(query: plan.contextQuery)
+        async let itunesMain = try? searchITunes(query: plan.itunesQuery)
+        async let itunesAlt = try? searchITunes(query: isChineseMarket ? "华语流行" : market.openQuery)
+        async let archiveAlbums = try? archiveGroups(query: nil, order: .popular, limit: 6)
+
+        let (neMainOpt, neChillOpt, itMainOpt, itAltOpt, albumsOpt) =
+            await (neteaseMain, neteaseChill, itunesMain, itunesAlt, archiveAlbums)
+
+        let combinedRecs = (itMainOpt ?? []) + (itAltOpt ?? []) + (neMainOpt ?? []) + (neChillOpt ?? [])
+        let recs = freeMixedTracks(combinedRecs)
+
+        let chartList = freeMixedTracks((itMainOpt ?? []) + (neMainOpt ?? []))
+        let calmList = freeMixedTracks((itAltOpt ?? []) + (neChillOpt ?? []))
+        let mixes: [DiscoveryGroup] = [
+            .init(id: "popular", title: "每日精选", tracks: chartList),
+            .init(id: "calm", title: "轻松时刻", tracks: calmList),
+            .init(id: "recent", title: "试听合集", tracks: recs)
+        ]
+        let albums = (albumsOpt ?? []).compactMap { group -> DiscoveryGroup? in
+            let trimmed = Array(group.tracks.prefix(6))
+            return trimmed.isEmpty ? nil : .init(id: group.id, title: group.title, tracks: trimmed)
+        }
+        return DiscoveryFeed(recommendations: recs, shelves: [
+            .init(id: "mixes", title: "精选歌单", groups: mixes),
+            .init(id: "albums", title: "热门专辑", groups: albums)
         ]).filtered()
     }
 
@@ -692,38 +794,6 @@ actor OnlineCatalog: CatalogDownloading {
         if normalized.contains("publicdomain") || normalized.contains("public-domain") { return .publicDomain }
         if normalized.contains("creativecommons.org") { return .creativeCommons(attribution: value) }
         return nil
-    }
-
-    func parseJamendo(_ data: Data) throws -> [CatalogTrack] {
-        struct ProviderID: Decodable {
-            let value: String
-            init(from decoder: Decoder) throws {
-                let box = try decoder.singleValueContainer()
-                if let id = try? box.decode(String.self) { value = id }
-                else { value = String(try box.decode(Int.self)) }
-            }
-        }
-        struct Response: Decodable {
-            struct Headers: Decodable { let status: String? }
-            let headers: Headers?
-            let results: [Item]
-        }
-        struct Item: Decodable {
-            let id: ProviderID; let name: String; let artist_name: String
-            let audio: String?; let license_ccurl: String?; let image: String?; let album_image: String?
-            let audiodownload: String?; let audiodownload_allowed: Bool?
-        }
-        let response = try JSONDecoder().decode(Response.self, from: data)
-        if let status = response.headers?.status, status != "success" { throw URLError(.badServerResponse) }
-        return response.results.compactMap { item in
-            let id = item.id.value
-            guard !id.isEmpty, let url = httpsURL(item.audio) else { return nil }
-            let license = item.license_ccurl.flatMap { openLicense(from: $0) } ?? .unknown
-            let download = item.audiodownload_allowed == true ? httpsURL(item.audiodownload) : nil
-            return CatalogTrack(id: "jamendo-\(id)", title: item.name, artist: item.artist_name,
-                audioURL: download ?? url, license: license, provider: "Jamendo", previewURL: url,
-                artworkURL: httpsURL(item.image) ?? httpsURL(item.album_image), providerAllowsDownload: download != nil)
-        }
     }
 
     private func httpsURL(_ value: String?) -> URL? {

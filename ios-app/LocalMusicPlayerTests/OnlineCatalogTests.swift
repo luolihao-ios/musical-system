@@ -37,30 +37,40 @@ final class OnlineCatalogTests: XCTestCase {
         XCTAssertEqual(tracks.map(\.id), ["qq-qq-id"])
         XCTAssertEqual(tracks.first?.title, "晴天")
     }
-    func testJamendoStringIDsAndArtistDownloadPermission() async throws {
-        let data = Data(#"{"results":[{"id":"7","name":"A","artist_name":"Artist","audio":"https://example.org/stream.mp3","audiodownload":"https://example.org/download.mp3","audiodownload_allowed":false,"license_ccurl":"https://creativecommons.org/licenses/by/4.0/"},{"id":"8","name":"B","artist_name":"Artist","audio":"https://example.org/stream.mp3","audiodownload":"https://example.org/download.mp3","audiodownload_allowed":true,"license_ccurl":"https://creativecommons.org/licenses/by/4.0/"}]}"#.utf8)
-        let tracks = try await OnlineCatalog().parseJamendo(data)
-        XCTAssertEqual(tracks.map(\.id), ["jamendo-7", "jamendo-8"])
-        XCTAssertEqual(tracks.map(\.allowsDownload), [false, true])
-        XCTAssertEqual(tracks.last?.audioURL.absoluteString, "https://example.org/download.mp3")
-        XCTAssertEqual(tracks.last?.previewURL?.absoluteString, "https://example.org/stream.mp3")
-    }
-    func testJamendoArtworkTravelsWithProviderMetadata() async throws {
-        let data = Data(#"{"results":[{"id":7,"name":"Rain - Night","artist_name":"A - B","audio":"https://example.org/audio.mp3","image":"https://example.org/cover.jpg","license_ccurl":"https://creativecommons.org/licenses/by/4.0/"}]}"#.utf8)
-        let parsed = try await OnlineCatalog().parseJamendo(data)
-        let track = try XCTUnwrap(parsed.first)
-        XCTAssertEqual(track.artworkURL?.absoluteString, "https://example.org/cover.jpg")
-        XCTAssertEqual(track.title, "Rain - Night")
-        XCTAssertEqual(track.artist, "A - B")
-        XCTAssertEqual(track.previewSnapshot()?.sourceKind, .onlinePreview)
+    func testAudiusAndRadioBrowserDecodeFullLengthStreams() throws {
+        let audiusJSON = Data(#"{"data":[{"id":"track123","title":"Full Audius Song","user":{"name":"Indie Artist"},"artwork":{"480x480":"https://cdn.audius.co/art.jpg"},"is_streamable":true,"duration":240}]}"#.utf8)
+        let audiusTracks = try OpenStreamingCatalog.decodeAudiusTracks(audiusJSON, host: "https://discovery.audius.co")
+        let audius = try XCTUnwrap(audiusTracks.first)
+        XCTAssertEqual(audius.id, "audius-track123")
+        XCTAssertEqual(audius.provider, "Audius")
+        XCTAssertEqual(audius.previewURL?.absoluteString, "https://discovery.audius.co/v1/tracks/track123/stream?app_name=AiYueCity")
+        XCTAssertFalse(audius.isShortPreview)
+
+        let radioJSON = Data(#"[{"stationuuid":"uuid-1","name":"Lofi Chill FM","url_resolved":"https://stream.radio.org/lofi.mp3","favicon":"https://stream.radio.org/icon.png","country":"France","tags":"lofi,chill","codec":"MP3","hls":0,"lastcheckok":1},{"stationuuid":"uuid-2","name":"HLS Radio","url_resolved":"https://stream.radio.org/live.m3u8","codec":"AAC","hls":1,"lastcheckok":1}]"#.utf8)
+        let radios = try OpenStreamingCatalog.decodeRadioBrowserStations(radioJSON)
+        XCTAssertEqual(radios.count, 1)
+        XCTAssertEqual(radios.first?.provider, "Radio Browser")
+        XCTAssertFalse(radios.first?.isShortPreview ?? true)
     }
 
-    func testProviderWithoutArtworkStillProvidesPlayablePreview() async throws {
-        let data = Data(#"{"results":[{"id":8,"name":"Rain","artist_name":"A","audio":"https://example.org/audio.mp3"}]}"#.utf8)
-        let parsed = try await OnlineCatalog().parseJamendo(data)
-        XCTAssertNil(parsed.first?.artworkURL)
-        XCTAssertEqual(parsed.first?.previewSnapshot()?.title, "Rain")
-        XCTAssertFalse(parsed.first!.license.allowsDownload)
+    func testSubscriptionTierMixes80PercentPreviewForFreeAnd100PercentFullForPro() {
+        let url = URL(string: "https://example.org/audio.mp3")!
+        let shortTracks = (1...8).map { idx in
+            CatalogTrack(id: "short-\(idx)", title: "Short \(idx)", artist: "A \(idx)", audioURL: url, license: .unknown, provider: "iTunes · US", previewURL: url)
+        }
+        let fullTracks = (1...8).map { idx in
+            CatalogTrack(id: "full-\(idx)", title: "Full \(idx)", artist: "B \(idx)", audioURL: url, license: .creativeCommons(attribution: "Audius"), provider: "Audius", previewURL: url, isShortPreviewOverride: false)
+        }
+
+        let freeResults = OnlineCatalog.applySubscriptionTier(shortTracks + fullTracks, isPro: false)
+        let freePlayable = freeResults.filter { $0.previewURL != nil }
+        XCTAssertEqual(freePlayable.count, 10)
+        XCTAssertEqual(freePlayable.filter(\.isShortPreview).count, 8)
+        XCTAssertEqual(freePlayable.filter { !$0.isShortPreview }.count, 2)
+
+        let proResults = OnlineCatalog.applySubscriptionTier(shortTracks + fullTracks, isPro: true)
+        XCTAssertEqual(proResults.count, 8)
+        XCTAssertTrue(proResults.allSatisfy { !$0.isShortPreview })
     }
 
     func testOnlyOpenLicensedResultsCanBeDownloaded() {
@@ -70,7 +80,7 @@ final class OnlineCatalogTests: XCTestCase {
     }
 
     func testCatalogResultUsesStableAudioFilename() {
-        let result = CatalogTrack(id: "jamendo-1", title: "Rain / Night", artist: "A", audioURL: URL(string: "https://example.com/a.mp3")!, license: .publicDomain)
+        let result = CatalogTrack(id: "archive-1", title: "Rain / Night", artist: "A", audioURL: URL(string: "https://example.com/a.mp3")!, license: .publicDomain)
         XCTAssertEqual(result.safeFilename, "Rain - Night - A.mp3")
     }
 

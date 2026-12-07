@@ -8,7 +8,7 @@ private actor CoverLookupFailure {
 }
 
 enum CoverProvider: String, CaseIterable, Sendable {
-    case netease, qq, kugou, itunes, musicbrainz, jamendo, archive
+    case netease, qq, kugou, itunes, musicbrainz, archive
 }
 
 struct CatalogCoverCandidate: Sendable {
@@ -85,7 +85,7 @@ enum CoverQueryPolicy {
         let hasLatin = title.unicodeScalars.contains { (65...90).contains($0.value) || (97...122).contains($0.value) }
         let chinese = hasChinese || (!hasLatin && query.artist.unicodeScalars.contains { (0x3400...0x9fff).contains($0.value) })
         let domestic: [CoverProvider] = [.netease, .qq, .kugou]
-        let foreign: [CoverProvider] = [.itunes, .musicbrainz, .jamendo, .archive]
+        let foreign: [CoverProvider] = [.itunes, .musicbrainz, .archive]
         return chinese ? [domestic, foreign] : [foreign, domestic]
     }
 
@@ -176,22 +176,17 @@ actor CatalogCoverSearch: CoverArtSearching {
     private let transport: any CoverHTTPTransport
     private let selectedProviders: [CoverProvider]?
     private let searchWindow: TimeInterval
-    private let jamendoClientID: @Sendable () -> String?
     private var musicBrainzSlot = Date.distantPast
     private var cooldown: [CoverProvider: Date] = [:]
 
     init(
         transport: any CoverHTTPTransport = LimitedCoverHTTPTransport(),
         providers: [CoverProvider]? = nil,
-        searchWindow: TimeInterval = 5,
-        jamendoClientID: @escaping @Sendable () -> String? = {
-            UserDefaults.standard.string(forKey: "jamendoClientID")
-        }
+        searchWindow: TimeInterval = 5
     ) {
         self.transport = transport
         self.selectedProviders = providers
         self.searchWindow = searchWindow
-        self.jamendoClientID = jamendoClientID
     }
 
     func isAvailable() -> Bool { true }
@@ -452,24 +447,6 @@ actor CatalogCoverSearch: CoverArtSearching {
                     guard let id = release["id"] as? String, UUID(uuidString: id) != nil else { continue }
                     add(row["title"] as? String ?? "", artist, release["title"] as? String ?? "", "https://coverartarchive.org/release/\(id)/front-500", page: "https://musicbrainz.org/release/\(id)", duration: dur)
                 }
-            }
-        case .jamendo:
-            guard let key = jamendoClientID(), !key.isEmpty else { return [] }
-            var params = ["client_id": key, "format": "json", "limit": "10"]
-            if fallback {
-                params["artist_name"] = primaryArtist
-            } else {
-                params["namesearch"] = titleOnly
-                if !primaryArtist.isEmpty {
-                    params["artist_name"] = primaryArtist
-                }
-            }
-            let root = try await json("https://api.jamendo.com/v3.0/tracks/", params, deadline: deadline)
-            if let headers = root["headers"] as? [String: Any], headers["status"] as? String == "failed" { throw CoverSearchError.authentication }
-            rows = root["results"] as? [[String: Any]] ?? []
-            for row in rows {
-                let dur = (row["duration"] as? Double) ?? (row["duration"] as? Int).map(Double.init)
-                add(row["name"] as? String ?? "", row["artist_name"] as? String ?? "", row["album_name"] as? String ?? "", row["album_image"] ?? row["image"], page: row["shareurl"] as? String, duration: dur)
             }
         case .archive:
             let escaped = (fallback ? primaryArtist : titleOnly).replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "\"", with: "\\\"")

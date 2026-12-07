@@ -1,2 +1,3 @@
 "CFBundleDisplayName" = "AiYue City";
 "NSAppleMusicUsageDescription" = "AiYue City reads only music already available on this device for local playback.";
+"NSLocalNetworkUsageDescription" = "AiYue City uses local network access to discover and connect to your NAS, WebDAV, Navidrome, Emby, or Jellyfin music servers.";

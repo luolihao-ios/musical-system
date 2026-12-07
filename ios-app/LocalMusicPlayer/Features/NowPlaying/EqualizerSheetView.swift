@@ -61,7 +61,7 @@ struct EqualizerSheetView: View {
                     Text("升级 Pro 解锁 10 段均衡器与倍速")
                         .font(.subheadline.weight(.bold))
                         .foregroundStyle(.primary)
-                    Text("点击查看终身买断权益 · 可先预览参数界面")
+                    Text("点击订阅 Pro 会员 · 可先预览参数界面")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
