@@ -62,7 +62,12 @@ final class AudioEqualizerTests: XCTestCase {
         XCTAssertLessThan(EqualizerPreset.vocal.styleEffect.stereoWidth, 0.9)
 
         // 验证各风格预设处理同一波形后产生明显可测的频响差异且不产生 NaN/溢出
-        let source = (0..<512).map { Float(sin(Double($0) * 0.04) * 0.5 + sin(Double($0) * 0.45) * 0.35) }
+        let source: [Float] = (0..<512).map { index in
+            let t = Double(index)
+            let low = sin(t * 0.04) * 0.5
+            let mid = sin(t * 0.45) * 0.35
+            return Float(low + mid)
+        }
         var bass = source
         var vocal = source
         AudioEqualizerDSP.processBuffer(&bass, gains: EqualizerPreset.bassBoost.gains, sampleRate: 44_100, styleEffect: EqualizerPreset.bassBoost.styleEffect)
