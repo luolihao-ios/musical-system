@@ -76,9 +76,6 @@ struct SourceBrowserView: View {
         } else {
             let folderItems = filteredItems.filter(\.isFolder)
             let songTracks = filteredItems.compactMap(\.track)
-            if !songTracks.isEmpty {
-                playAllSection(tracks: songTracks)
-            }
             ForEach(folderItems) { folder in
                 NavigationLink {
                     SourceBrowserView(kind: kind, library: library, currentPath: folder.path, store: store)
@@ -97,7 +94,6 @@ struct SourceBrowserView: View {
         if tracks.isEmpty {
             ContentUnavailableView("暂无可播放曲目", systemImage: "music.note")
         } else {
-            playAllSection(tracks: tracks)
             ForEach(tracks) { track in
                 trackRow(track, in: tracks)
             }
@@ -183,27 +179,6 @@ struct SourceBrowserView: View {
                 String(localized: "该曲目暂无试听片段，开通 Apple Music 会员后可完整播放"),
                 systemImage: "music.note"
             )
-        }
-    }
-
-    private func playAllSection(tracks: [CatalogTrack]) -> some View {
-        Section {
-            Button {
-                NotificationCenter.default.post(name: .openNowPlayingPanel, object: nil)
-                Task { try? await library.playCatalogGroup(tracks) }
-            } label: {
-                Label(
-                    String(format: NSLocalizedString("播放全部（%lld 首）", comment: ""), Int64(tracks.count)),
-                    systemImage: "play.fill"
-                )
-                .font(.subheadline.weight(.semibold))
-                .foregroundStyle(.white)
-                .frame(maxWidth: .infinity)
-                .padding(.vertical, 10)
-                .background(PlayerTheme.accent, in: Capsule())
-            }
-            .buttonStyle(.plain)
-            .listRowBackground(Color.clear)
         }
     }
 

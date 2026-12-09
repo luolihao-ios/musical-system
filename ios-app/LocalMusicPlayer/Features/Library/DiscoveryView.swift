@@ -676,7 +676,6 @@ struct DiscoveryView: View {
     }
 
     private func groupTracks(_ group: DiscoveryGroup) -> some View {
-        let isRadio = group.id.hasPrefix("radio-")
         let heroCover = group.tracks.first?.artworkURL
         return List {
             Section {
@@ -687,24 +686,6 @@ struct DiscoveryView: View {
                     Text(LocalizedStringKey(group.title))
                         .font(.title2.bold())
                         .multilineTextAlignment(.center)
-                    if !group.tracks.isEmpty {
-                        Button {
-                            Task {
-                                NotificationCenter.default.post(name: .openNowPlayingPanel, object: nil)
-                                do { try await library.playCatalogGroup(isRadio ? group.tracks.shuffled() : group.tracks) }
-                                catch { previewError = error.localizedDescription }
-                            }
-                        } label: {
-                            Label(isRadio ? String(localized: "开始电台") : String(localized: "播放全部"),
-                                  systemImage: isRadio ? "dot.radiowaves.left.and.right" : "play.fill")
-                                .font(.subheadline.weight(.semibold))
-                                .foregroundStyle(.white)
-                                .padding(.horizontal, 24)
-                                .padding(.vertical, 11)
-                                .background(PlayerTheme.accent, in: Capsule())
-                        }
-                        .buttonStyle(.plain)
-                    }
                 }
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 10)
@@ -787,21 +768,6 @@ private struct CategoryTracksView: View {
             } else if tracks.isEmpty {
                 ContentUnavailableView("暂无曲目", systemImage: category.systemImage)
             } else {
-                Section {
-                    Button {
-                        NotificationCenter.default.post(name: .openNowPlayingPanel, object: nil)
-                        Task { try? await library.playCatalogGroup(tracks) }
-                    } label: {
-                        Label("播放全部（\(tracks.count) 首）", systemImage: "play.fill")
-                            .font(.subheadline.weight(.semibold))
-                            .foregroundStyle(.white)
-                            .frame(maxWidth: .infinity)
-                            .padding(.vertical, 10)
-                            .background(PlayerTheme.accent, in: Capsule())
-                    }
-                    .buttonStyle(.plain)
-                    .listRowBackground(Color.clear)
-                }
                 ForEach(Array(tracks.enumerated()), id: \.element.id) { index, track in
                     Button {
                         if library.currentTrackID != track.previewID {
