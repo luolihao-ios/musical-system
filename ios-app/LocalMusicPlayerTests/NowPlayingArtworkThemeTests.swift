@@ -73,4 +73,24 @@ final class NowPlayingArtworkThemeTests: XCTestCase {
         try data.write(to: path)
         XCTAssertEqual(NowPlayingArtworkTheme.load(atPath: path.path), .fallback)
     }
+
+    func testVinylPaletteFollowsDominantCoverHue() {
+        let warmCover = NowPlayingArtworkTheme.from(pixels: [ArtworkRGB(red: 0.55, green: 0.30, blue: 0.14)])
+        let warmVinyl = warmCover.vinylPalette
+        XCTAssertGreaterThan(warmVinyl.core.red, warmVinyl.core.blue)
+        XCTAssertGreaterThan(warmVinyl.mid.red, warmVinyl.mid.blue)
+        XCTAssertGreaterThan(warmVinyl.outer.red, warmVinyl.core.red - 0.01)
+
+        let blueCover = NowPlayingArtworkTheme.from(pixels: [ArtworkRGB(red: 0.12, green: 0.32, blue: 0.78)])
+        let blueVinyl = blueCover.vinylPalette
+        XCTAssertGreaterThan(blueVinyl.core.blue, blueVinyl.core.red)
+        XCTAssertGreaterThan(blueVinyl.mid.blue, blueVinyl.mid.red)
+    }
+
+    @MainActor
+    func testVinylTonearmSwingsOutWhenPausedOrSwitchingTracks() {
+        XCTAssertEqual(VinylTonearm.targetAngle(isPlaying: true, isLiftedForTrackChange: false), 0)
+        XCTAssertLessThan(VinylTonearm.targetAngle(isPlaying: false, isLiftedForTrackChange: false), 0)
+        XCTAssertLessThan(VinylTonearm.targetAngle(isPlaying: true, isLiftedForTrackChange: true), 0)
+    }
 }

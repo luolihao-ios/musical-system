@@ -1,6 +1,7 @@
 import Foundation
 import ImageIO
 import SwiftUI
+import UIKit
 
 struct ArtworkRGB: Equatable, Sendable {
     let red: Double
@@ -32,11 +33,58 @@ struct ArtworkRGB: Equatable, Sendable {
     static let black = Self(red: 0, green: 0, blue: 0)
 }
 
-/// 从真实封面小缩略图取色；网络补图与程序生成封面采用同一条路径。
+/// 透明彩色黑胶唱片配色，由当前专辑封面主色动态推导。
+struct VinylColorPalette: Equatable, Sendable {
+    let core: ArtworkRGB
+    let mid: ArtworkRGB
+    let outer: ArtworkRGB
+    let rim: ArtworkRGB
+    let glow: ArtworkRGB
+    let grooveDark: ArtworkRGB
+    let tonearmPearl: ArtworkRGB
+    let tonearmStub: ArtworkRGB
+    let backdropTop: ArtworkRGB
+    let backdropBottom: ArtworkRGB
+
+    static func from(dominant: ArtworkRGB) -> Self {
+        let maximum = max(dominant.red, dominant.green, dominant.blue)
+        let minimum = min(dominant.red, dominant.green, dominant.blue)
+        let vivid: ArtworkRGB
+        if maximum - minimum < 0.03 {
+            vivid = ArtworkRGB(red: 0.62, green: 0.68, blue: 0.77)
+        } else {
+            let scale = 0.93 / max(maximum, 0.001)
+            vivid = ArtworkRGB(
+                red: min(1, dominant.red * scale),
+                green: min(1, dominant.green * scale),
+                blue: min(1, dominant.blue * scale)
+            )
+        }
+        return Self(
+            core: vivid.mixed(with: .white, amount: 0.08),
+            mid: vivid.mixed(with: .white, amount: 0.34),
+            outer: vivid.mixed(with: .white, amount: 0.70),
+            rim: vivid.mixed(with: .white, amount: 0.88),
+            glow: vivid.mixed(with: .white, amount: 0.24),
+            grooveDark: vivid.mixed(with: .black, amount: 0.28),
+            tonearmPearl: vivid.mixed(with: .white, amount: 0.85),
+            tonearmStub: vivid.mixed(with: .white, amount: 0.42),
+            backdropTop: vivid.mixed(with: .white, amount: 0.93),
+            backdropBottom: vivid.mixed(with: .white, amount: 0.97)
+        )
+    }
+}
+
+/// 从真实封面小缩略图取色；本地封面与网络缓存封面采用同一条取色路径。
 struct NowPlayingArtworkTheme: Equatable, Sendable {
     let top: ArtworkRGB
     let bottom: ArtworkRGB
     let foreground: ArtworkRGB
+    let dominant: ArtworkRGB
+
+    var vinylPalette: VinylColorPalette {
+        VinylColorPalette.from(dominant: dominant)
+    }
 
     static let fallback = from(pixels: [.init(red: 0.3, green: 0.45, blue: 0.8)])
 
@@ -87,27 +135,17 @@ struct NowPlayingArtworkTheme: Equatable, Sendable {
                 top = top.mixed(with: .white, amount: 0.1)
                 bottom = bottom.mixed(with: .white, amount: 0.1)
             }
-            return Self(top: top, bottom: bottom, foreground: .black)
+            return Self(top: top, bottom: bottom, foreground: .black, dominant: dominant)
         }
-        return Self(top: top, bottom: bottom, foreground: foreground)
+        return Self(top: top, bottom: bottom, foreground: foreground, dominant: dominant)
     }
 
-    /// 同步解码只允许由后台任务调用；最多解码 48 像素缩略图。
-    static func load(atPath path: String?) -> Self {
-        guard let path,
-              let source = CGImageSourceCreateWithURL(
-                URL(fileURLWithPath: path) as CFURL,
-                [kCGImageSourceShouldCache: false] as CFDictionary
-              ),
-              let image = CGImageSourceCreateThumbnailAtIndex(source, 0, [
-                kCGImageSourceCreateThumbnailFromImageAlways: true,
-                kCGImageSourceCreateThumbnailWithTransform: true,
-                kCGImageSourceShouldCacheImmediately: true,
-                kCGImageSourceThumbnailMaxPixelSize: 48
-              ] as CFDictionary) else { return fallback }
-
-        let width = image.width
-        let height = image.height
+    /// 从任意 CGImage 缩小到 48px 采样主色。
+    static func from(cgImage: CGImage) -> Self {
+        let maxDimension = max(cgImage.width, cgImage.height)
+        let scale = maxDimension > 48 ? 48.0 / Double(maxDimension) : 1.0
+        let width = max(1, Int((Double(cgImage.width) * scale).rounded()))
+        let height = max(1, Int((Double(cgImage.height) * scale).rounded()))
         var bytes = [UInt8](repeating: 0, count: width * height * 4)
         let didDraw = bytes.withUnsafeMutableBytes { buffer -> Bool in
             guard let context = CGContext(
@@ -119,7 +157,8 @@ struct NowPlayingArtworkTheme: Equatable, Sendable {
                 space: CGColorSpaceCreateDeviceRGB(),
                 bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue | CGBitmapInfo.byteOrder32Big.rawValue
             ) else { return false }
-            context.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
+            context.interpolationQuality = .low
+            context.draw(cgImage, in: CGRect(x: 0, y: 0, width: width, height: height))
             return true
         }
         guard didDraw else { return fallback }
@@ -133,5 +172,54 @@ struct NowPlayingArtworkTheme: Equatable, Sendable {
             )
         }
         return from(pixels: pixels)
+    }
+
+    /// 同步解码本地图片，只允许由后台任务调用；最多解码 48 像素缩略图。
+    static func load(atPath path: String?) -> Self {
+        guard let path,
+              let source = CGImageSourceCreateWithURL(
+                URL(fileURLWithPath: path) as CFURL,
+                [kCGImageSourceShouldCache: false] as CFDictionary
+              ),
+              let image = CGImageSourceCreateThumbnailAtIndex(source, 0, [
+                kCGImageSourceCreateThumbnailFromImageAlways: true,
+                kCGImageSourceCreateThumbnailWithTransform: true,
+                kCGImageSourceShouldCacheImmediately: true,
+                kCGImageSourceThumbnailMaxPixelSize: 48
+              ] as CFDictionary) else { return fallback }
+        return from(cgImage: image)
+    }
+
+    /// 异步加载本地或远程封面并提取主色（在线歌曲复用 RemoteImageCache，不重复下载）。
+    static func loadAsync(atPath path: String?) async -> Self {
+        guard let path, !path.isEmpty else { return fallback }
+        if (path.hasPrefix("https://") || path.hasPrefix("http://")),
+           let url = URL(string: path) {
+            let image: UIImage?
+            if let cached = RemoteImageCache.shared.cachedImage(for: url) {
+                image = cached
+            } else {
+                image = await RemoteImageCache.shared.load(url: url, maxPixelSize: 600)
+            }
+            guard !Task.isCancelled, let cgImage = image?.cgImage else { return fallback }
+            let task = Task.detached(priority: .utility) {
+                guard !Task.isCancelled else { return NowPlayingArtworkTheme.fallback }
+                return NowPlayingArtworkTheme.from(cgImage: cgImage)
+            }
+            return await withTaskCancellationHandler {
+                await task.value
+            } onCancel: {
+                task.cancel()
+            }
+        }
+        let task = Task.detached(priority: .utility) {
+            guard !Task.isCancelled else { return NowPlayingArtworkTheme.fallback }
+            return NowPlayingArtworkTheme.load(atPath: path)
+        }
+        return await withTaskCancellationHandler {
+            await task.value
+        } onCancel: {
+            task.cancel()
+        }
     }
 }

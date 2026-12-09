@@ -125,24 +125,53 @@ struct PlayerSkinCardsRow: View {
         case .vinyl:
             ZStack {
                 Circle()
-                    .fill(Color.black)
-                    .frame(width: 68, height: 68)
+                    .fill(
+                        RadialGradient(
+                            colors: [
+                                Color(red: 0.94, green: 0.62, blue: 0.38),
+                                Color(red: 0.97, green: 0.77, blue: 0.60),
+                                Color(red: 0.99, green: 0.92, blue: 0.86)
+                            ],
+                            center: .center,
+                            startRadius: 12,
+                            endRadius: 34
+                        )
+                    )
+                    .frame(width: 66, height: 66)
                     .overlay {
-                        Circle().stroke(Color.white.opacity(0.15), lineWidth: 1).padding(8)
+                        Circle().stroke(Color.white.opacity(0.45), lineWidth: 0.8).padding(7)
                     }
                     .overlay {
                         Circle()
-                            .fill(PlayerTheme.accent.gradient)
-                            .frame(width: 24, height: 24)
+                            .fill(
+                                LinearGradient(
+                                    colors: [Color(red: 0.25, green: 0.34, blue: 0.42), Color(red: 0.88, green: 0.56, blue: 0.30)],
+                                    startPoint: .topLeading,
+                                    endPoint: .bottomTrailing
+                                )
+                            )
+                            .frame(width: 35, height: 35)
+                            .overlay {
+                                Circle().stroke(Color.white.opacity(0.6), lineWidth: 0.8)
+                            }
                     }
-                    .overlay {
-                        Circle().fill(Color.white).frame(width: 6, height: 6)
-                    }
-                Capsule()
-                    .fill(Color.gray)
-                    .frame(width: 4, height: 34)
-                    .rotationEffect(.degrees(28))
-                    .offset(x: 24, y: -14)
+                    .offset(x: -5)
+                Path { path in
+                    path.move(to: CGPoint(x: 75, y: 26))
+                    path.addQuadCurve(to: CGPoint(x: 56, y: 78), control: CGPoint(x: 72, y: 58))
+                }
+                .stroke(Color(white: 0.78), style: StrokeStyle(lineWidth: 2.2, lineCap: .round))
+                Circle()
+                    .fill(Color(red: 0.99, green: 0.94, blue: 0.90))
+                    .frame(width: 11, height: 11)
+                    .shadow(color: .black.opacity(0.15), radius: 2, y: 1)
+                    .position(x: 75, y: 26)
+                RoundedRectangle(cornerRadius: 2.5, style: .continuous)
+                    .fill(Color(red: 0.99, green: 0.94, blue: 0.90))
+                    .frame(width: 8, height: 12)
+                    .rotationEffect(.degrees(38))
+                    .shadow(color: .black.opacity(0.16), radius: 2, y: 1)
+                    .position(x: 54, y: 80)
             }
         case .classic:
             VStack(spacing: 6) {

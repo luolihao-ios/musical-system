@@ -76,7 +76,13 @@ struct NowPlayingView: View {
         .init(trackID: model.state.currentTrack?.id, path: model.state.currentTrack?.artworkReference)
     }
 
-    private var foreground: Color { artworkTheme.foreground.color }
+    private var isVinylMode: Bool {
+        visualMode == .vinyl
+    }
+
+    private var foreground: Color {
+        isVinylMode ? Color(red: 0.14, green: 0.16, blue: 0.20) : artworkTheme.foreground.color
+    }
 
     private var isClassicFullScreen: Bool {
         visualMode == .classic && !hasDuoDivision && !AdaptivePlayerLayout.resolve(size: containerSize).isWide
@@ -260,43 +266,29 @@ struct NowPlayingView: View {
         .task(id: artworkRequest) {
             let request = artworkRequest
             if let preloaded = preloadedNextTheme, preloaded.request == request {
-                artworkTheme = preloaded.theme
+                if reduceMotion {
+                    artworkTheme = preloaded.theme
+                } else {
+                    withAnimation(.easeInOut(duration: 0.35)) { artworkTheme = preloaded.theme }
+                }
                 return
             }
-            artworkTheme = .fallback
-            let task = Task.detached(priority: .utility) {
-                guard !Task.isCancelled else { return NowPlayingArtworkTheme.fallback }
-                return NowPlayingArtworkTheme.load(atPath: request.path)
+            if request.path == nil {
+                artworkTheme = .fallback
+                return
             }
-            let theme = await withTaskCancellationHandler {
-                await task.value
-            } onCancel: {
-                task.cancel()
-            }
+            let theme = await NowPlayingArtworkTheme.loadAsync(atPath: request.path)
             guard !Task.isCancelled, artworkRequest == request else { return }
             if reduceMotion {
                 artworkTheme = theme
             } else {
-                withAnimation(.easeInOut(duration: 0.3)) { artworkTheme = theme }
+                withAnimation(.easeInOut(duration: 0.4)) { artworkTheme = theme }
             }
         }
         .task(id: nextArtworkRequest) {
             let request = nextArtworkRequest
             guard request.trackID != nil else { return }
-            if let path = request.path,
-               (path.hasPrefix("https://") || path.hasPrefix("http://")),
-               let url = URL(string: path) {
-                _ = await RemoteImageCache.shared.load(url: url, maxPixelSize: 600)
-            }
-            let task = Task.detached(priority: .utility) {
-                guard !Task.isCancelled else { return NowPlayingArtworkTheme.fallback }
-                return NowPlayingArtworkTheme.load(atPath: request.path)
-            }
-            let theme = await withTaskCancellationHandler {
-                await task.value
-            } onCancel: {
-                task.cancel()
-            }
+            let theme = await NowPlayingArtworkTheme.loadAsync(atPath: request.path)
             guard !Task.isCancelled, nextArtworkRequest == request else { return }
             preloadedNextTheme = PreloadedTheme(request: request, theme: theme)
         }
@@ -351,18 +343,34 @@ struct NowPlayingView: View {
         }
     }
 
+    @ViewBuilder
     private func backdropView(for theme: NowPlayingArtworkTheme) -> some View {
-        LinearGradient(
-            colors: [
-                theme.top.color,
-                theme.bottom.color,
-                theme.top.mixed(with: .black, amount: 0.22).color
-            ],
-            startPoint: .topLeading,
-            endPoint: .bottomTrailing
-        )
-        .ignoresSafeArea()
-        .accessibilityHidden(true)
+        if isVinylMode {
+            let palette = theme.vinylPalette
+            LinearGradient(
+                colors: [
+                    palette.backdropTop.color,
+                    palette.backdropBottom.color,
+                    Color(red: 0.985, green: 0.988, blue: 0.992)
+                ],
+                startPoint: .top,
+                endPoint: .bottom
+            )
+            .ignoresSafeArea()
+            .accessibilityHidden(true)
+        } else {
+            LinearGradient(
+                colors: [
+                    theme.top.color,
+                    theme.bottom.color,
+                    theme.top.mixed(with: .black, amount: 0.22).color
+                ],
+                startPoint: .topLeading,
+                endPoint: .bottomTrailing
+            )
+            .ignoresSafeArea()
+            .accessibilityHidden(true)
+        }
     }
 
     private func header(hideContentTabs: Bool) -> some View {
@@ -433,17 +441,22 @@ struct NowPlayingView: View {
                     } else {
                         VStack(spacing: 18) {
                             Spacer(minLength: 4)
-                            artwork(side: min(artworkSide, viewport.size.width - 48, viewport.size.height - (model.hasLyrics ? 96 : 36)))
+                            let stageSide = isVinylMode
+                                ? min(viewport.size.width - 8, viewport.size.height - (model.hasLyrics ? 84 : 20))
+                                : min(artworkSide, viewport.size.width - 48, viewport.size.height - (model.hasLyrics ? 96 : 36))
+                            artwork(side: stageSide)
                             if model.hasLyrics {
                                 lyricSnippet
+                                    .padding(.horizontal, isVinylMode ? 20 : 0)
                             } else if model.isSearchingLyrics || !model.lyricsSearchMessage.isEmpty {
                                 Text(model.isSearchingLyrics ? String(localized: "正在查找歌词…") : model.lyricsSearchMessage)
                                     .font(.caption)
                                     .foregroundStyle(foreground.opacity(0.65))
+                                    .padding(.horizontal, isVinylMode ? 20 : 0)
                             }
                             Spacer(minLength: 4)
                         }
-                        .padding(.horizontal, 24)
+                        .padding(.horizontal, isVinylMode ? 4 : 24)
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                     }
                 }
@@ -470,7 +483,7 @@ struct NowPlayingView: View {
         in size: CGSize,
         artworkSide: CGFloat
     ) -> some View {
-        let nextForeground = nextArtworkTheme.foreground.color
+        let nextForeground = isVinylMode ? Color(red: 0.14, green: 0.16, blue: 0.20) : nextArtworkTheme.foreground.color
         let isLiked = OnlineHistoryStore.shared.isFavorite(track.id) || track.isLiked
         return VStack(spacing: 0) {
             GeometryReader { viewport in
@@ -478,11 +491,13 @@ struct NowPlayingView: View {
                     Spacer(minLength: 4)
                     nextTrackPreviewArtwork(
                         track: track,
-                        side: min(artworkSide, viewport.size.width - 48, viewport.size.height - 36)
+                        side: isVinylMode
+                            ? min(viewport.size.width - 8, viewport.size.height - 20)
+                            : min(artworkSide, viewport.size.width - 48, viewport.size.height - 36)
                     )
                     Spacer(minLength: 4)
                 }
-                .padding(.horizontal, 24)
+                .padding(.horizontal, isVinylMode ? 4 : 24)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
 
@@ -574,51 +589,36 @@ struct NowPlayingView: View {
 
     private func nextTrackPreviewArtwork(track: TrackSnapshot, side: CGFloat) -> some View {
         let clampedSide = max(140, side)
+        let palette = nextArtworkTheme.vinylPalette
         return Group {
             if visualMode == .vinyl || track.artworkReference == nil {
-                ZStack {
-                    Circle()
-                        .fill(PlayerTheme.accent.opacity(0.28))
-                        .blur(radius: model.reduceMotion ? 16 : 28)
-                        .scaleEffect(0.94)
-                    Circle()
-                        .fill(
-                            RadialGradient(
-                                colors: [Color.black, Color(red: 0.08, green: 0.075, blue: 0.09)],
-                                center: .center,
-                                startRadius: 8,
-                                endRadius: 180
-                            )
+                GeometryReader { geometry in
+                    let size = geometry.size
+                    let showArm = visualMode == .vinyl
+                    let discDiameter = showArm
+                        ? min(size.width * 0.90, size.height * 0.96)
+                        : min(size.width, size.height)
+                    let discCenterX = showArm ? size.width * 0.42 : size.width * 0.5
+                    ZStack {
+                        VinylDiscView(
+                            artworkPath: track.artworkReference,
+                            palette: palette,
+                            rotationAngle: 0,
+                            isGlowing: false,
+                            reduceMotion: model.reduceMotion
                         )
-                        .overlay {
-                            ForEach(0..<9, id: \.self) { index in
-                                Circle()
-                                    .stroke(Color.white.opacity(0.05), lineWidth: 1)
-                                    .padding(CGFloat(index) * 10 + 12)
-                            }
-                        }
-                        .overlay {
-                            ArtworkView(path: track.artworkReference, cornerRadius: 100)
-                                .frame(width: 118, height: 118)
-                                .clipShape(Circle())
-                                .overlay {
-                                    Circle().stroke(Color.black.opacity(0.8), lineWidth: 4)
-                                }
-                        }
-                        .overlay {
-                            Circle()
-                                .fill(PlayerTheme.accent)
-                                .frame(width: 15, height: 15)
-                        }
-                        .shadow(color: .black.opacity(0.32), radius: 18, y: 10)
-                }
-                .aspectRatio(1, contentMode: .fit)
-                .padding(visualMode == .vinyl ? 8 : 0)
-                .overlay(alignment: .topTrailing) {
-                    if visualMode == .vinyl {
-                        VinylTonearm(isPlaying: false)
-                            .frame(width: clampedSide * 0.34, height: clampedSide * 0.57)
+                        .frame(width: discDiameter, height: discDiameter)
+                        .position(x: discCenterX, y: size.height * 0.5)
+
+                        if showArm {
+                            VinylTonearm(
+                                isPlaying: false,
+                                trackID: track.id,
+                                palette: palette,
+                                reduceMotion: model.reduceMotion
+                            )
                             .allowsHitTesting(false)
+                        }
                     }
                 }
             } else {
@@ -627,7 +627,7 @@ struct NowPlayingView: View {
                     .shadow(color: .black.opacity(0.38), radius: 26, y: 14)
             }
         }
-        .frame(width: clampedSide, height: clampedSide)
+        .frame(width: clampedSide, height: visualMode == .vinyl ? clampedSide * 0.95 : clampedSide)
     }
 
     @ViewBuilder
@@ -845,17 +845,10 @@ struct NowPlayingView: View {
                         .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
                         .shadow(color: .black.opacity(0.38), radius: 26, y: 14)
                 } else {
-                    RecordVisual(model: model)
+                    RecordVisual(model: model, theme: artworkTheme, showTonearm: false)
                 }
             case .vinyl:
-                RecordVisual(model: model)
-                    .padding(8)
-                    .overlay(alignment: .topTrailing) {
-                        VinylTonearm(isPlaying: model.state.isPlaying)
-                            .frame(width: clampedSide * 0.34, height: clampedSide * 0.57)
-                            .allowsHitTesting(false)
-                            .accessibilityHidden(true)
-                    }
+                RecordVisual(model: model, theme: artworkTheme, showTonearm: true)
             case .classic:
                 ClassicPlayerVisual(
                     model: model,
@@ -875,7 +868,7 @@ struct NowPlayingView: View {
                 )
             }
         }
-        .frame(width: clampedSide, height: clampedSide)
+        .frame(width: clampedSide, height: activeMode == .vinyl ? clampedSide * 0.95 : clampedSide)
         .contentShape(Rectangle())
         .onTapGesture {
             if activeMode != .classic {

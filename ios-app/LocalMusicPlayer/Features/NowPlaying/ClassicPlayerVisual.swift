@@ -1,47 +1,6 @@
 import SwiftUI
 import UIKit
 
-struct VinylTonearm: View {
-    var isPlaying: Bool = true
-
-    var body: some View {
-        GeometryReader { geometry in
-            let size = geometry.size
-            ZStack {
-                Path { path in
-                    path.move(to: CGPoint(x: size.width * 0.76, y: size.height * 0.10))
-                    path.addQuadCurve(
-                        to: CGPoint(x: size.width * 0.28, y: size.height * 0.90),
-                        control: CGPoint(x: size.width * 0.90, y: size.height * 0.56)
-                    )
-                }
-                .stroke(
-                    .linearGradient(colors: [.white, .gray, .white], startPoint: .leading, endPoint: .trailing),
-                    style: StrokeStyle(lineWidth: 5, lineCap: .round)
-                )
-                .shadow(color: .black.opacity(0.28), radius: 3, y: 2)
-                Capsule()
-                    .fill(.white)
-                    .frame(width: 11, height: 24)
-                    .rotationEffect(.degrees(38))
-                    .position(x: size.width * 0.28, y: size.height * 0.90)
-                Circle()
-                    .fill(Color.gray.gradient)
-                    .frame(width: 24, height: 24)
-                    .overlay {
-                        Circle().stroke(.white.opacity(0.6), lineWidth: 1.5)
-                    }
-                    .position(x: size.width * 0.76, y: size.height * 0.10)
-            }
-            .rotationEffect(
-                .degrees(isPlaying ? 0 : -24),
-                anchor: UnitPoint(x: 0.76, y: 0.10)
-            )
-            .animation(.easeInOut(duration: 0.35), value: isPlaying)
-        }
-    }
-}
-
 private struct ClickWheelButtonStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
