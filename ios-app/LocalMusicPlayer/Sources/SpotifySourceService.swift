@@ -292,7 +292,7 @@ final class SpotifySourceService: NSObject, ASWebAuthenticationPresentationConte
         return decoded.items.compactMap { entry -> SpotifyTrackItem? in
             guard let t = entry.track else { return nil }
             let artist = t.artists.map(\.name).joined(separator: ", ")
-            let art = t.album?.images?.first?.url.flatMap(URL.init(string:))
+            let art = t.album?.images?.first.flatMap { URL(string: $0.url) }
             let preview = t.preview_url.flatMap(URL.init(string:))
             return SpotifyTrackItem(
                 id: t.id,
