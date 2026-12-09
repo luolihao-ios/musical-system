@@ -211,6 +211,9 @@ final class LibraryModel {
 
     func reload() throws {
         tracks = try store.tracks().map(TrackSnapshot.init)
+        if scansAuthorizedFolders {
+            TasteProfileStore.shared.syncLocalLibrary(tracks)
+        }
     }
 
     func importFiles(_ files: [ImportedFile]) async {

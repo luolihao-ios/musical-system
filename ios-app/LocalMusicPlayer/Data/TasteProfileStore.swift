@@ -25,8 +25,12 @@ struct TasteSnapshot: Sendable, Equatable {
     let dislikedTrackIDs: Set<String>
     let seedDayOffset: Int
     let currentHour: Int
+    let chinesePreferenceRatio: Double
 
-    static func neutral(now: Date = .now) -> Self {
+    static func neutral(
+        now: Date = .now,
+        prefersChineseBaseline: Bool = DiscoveryMarket(locale: .current).prefersChineseBaseline
+    ) -> Self {
         let day = Calendar.current.ordinality(of: .day, in: .year, for: now) ?? 1
         let hour = Calendar.current.component(.hour, from: now)
         return Self(
@@ -38,7 +42,8 @@ struct TasteSnapshot: Sendable, Equatable {
             trackFeedback: [:],
             dislikedTrackIDs: [],
             seedDayOffset: day,
-            currentHour: hour
+            currentHour: hour,
+            chinesePreferenceRatio: prefersChineseBaseline ? 0.80 : 0.0
         )
     }
 }
@@ -56,6 +61,27 @@ final class TasteProfileStore {
         var recentSearchTerms: [String] = []
         var trackFeedback: [String: TrackFeedback] = [:]
         var didSeedLocalLibrary: Bool = false
+        var localLibraryArtists: [String: Double] = [:]
+        var localLibraryDisplayNames: [String: String] = [:]
+        var localChineseWeight: Double = 0
+        var localForeignWeight: Double = 0
+
+        init() {}
+
+        init(from decoder: Decoder) throws {
+            let c = try decoder.container(keyedBy: CodingKeys.self)
+            artists = try c.decodeIfPresent([String: DecayedAffinity].self, forKey: .artists) ?? [:]
+            artistDisplayNames = try c.decodeIfPresent([String: String].self, forKey: .artistDisplayNames) ?? [:]
+            tags = try c.decodeIfPresent([String: DecayedAffinity].self, forKey: .tags) ?? [:]
+            tagDisplayNames = try c.decodeIfPresent([String: String].self, forKey: .tagDisplayNames) ?? [:]
+            recentSearchTerms = try c.decodeIfPresent([String].self, forKey: .recentSearchTerms) ?? []
+            trackFeedback = try c.decodeIfPresent([String: TrackFeedback].self, forKey: .trackFeedback) ?? [:]
+            didSeedLocalLibrary = try c.decodeIfPresent(Bool.self, forKey: .didSeedLocalLibrary) ?? false
+            localLibraryArtists = try c.decodeIfPresent([String: Double].self, forKey: .localLibraryArtists) ?? [:]
+            localLibraryDisplayNames = try c.decodeIfPresent([String: String].self, forKey: .localLibraryDisplayNames) ?? [:]
+            localChineseWeight = try c.decodeIfPresent(Double.self, forKey: .localChineseWeight) ?? 0
+            localForeignWeight = try c.decodeIfPresent(Double.self, forKey: .localForeignWeight) ?? 0
+        }
     }
 
     private(set) var needsHomeRefresh = false
@@ -84,6 +110,14 @@ final class TasteProfileStore {
 
     nonisolated static func normalizedKey(_ raw: String) -> String {
         raw.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+    }
+
+    nonisolated static func containsCJK(_ text: String) -> Bool {
+        text.unicodeScalars.contains { scalar in
+            (0x4E00...0x9FFF).contains(scalar.value)
+                || (0x3400...0x4DBF).contains(scalar.value)
+                || (0xF900...0xFAFF).contains(scalar.value)
+        }
     }
 
     nonisolated static func isGenericArtist(_ artist: String) -> Bool {
@@ -222,9 +256,23 @@ final class TasteProfileStore {
     }
 
     func seedFromLocalLibrary(_ tracks: [TrackSnapshot], now: Date = .now) {
-        guard !payload.didSeedLocalLibrary, !tracks.isEmpty else { return }
+        syncLocalLibrary(tracks, now: now)
+    }
+
+    /// 持续同步本地导入曲库的歌手与语种权重（支持后续新增导入/收藏/删除实时更新）。
+    func syncLocalLibrary(_ tracks: [TrackSnapshot], now: Date = .now) {
         var weights: [String: (name: String, score: Double)] = [:]
+        var cjkWeight: Double = 0
+        var foreignWeight: Double = 0
+
         for track in tracks {
+            let trackWeight = track.isLiked ? 3.0 : 1.5
+            if Self.containsCJK(track.title + " " + track.artist) {
+                cjkWeight += trackWeight
+            } else {
+                foreignWeight += trackWeight
+            }
+
             guard !Self.isGenericArtist(track.artist) else { continue }
             let trimmed = track.artist.trimmingCharacters(in: .whitespacesAndNewlines)
             let key = Self.normalizedKey(trimmed)
@@ -232,18 +280,38 @@ final class TasteProfileStore {
             entry.score += track.isLiked ? 3.0 : 1.0
             weights[key] = entry
         }
-        let topArtists = weights.values.sorted { $0.score > $1.score }.prefix(8)
+
+        let topArtists = weights.values.sorted { $0.score > $1.score }.prefix(20)
+        var artistMap: [String: Double] = [:]
+        var nameMap: [String: String] = [:]
         for item in topArtists {
-            adjustArtist(item.name, delta: min(5.0, item.score), now: now)
+            let key = Self.normalizedKey(item.name)
+            artistMap[key] = min(10.0, item.score)
+            nameMap[key] = item.name
         }
-        payload.didSeedLocalLibrary = true
-        save()
+
+        let cappedCJK = min(30.0, cjkWeight)
+        let cappedForeign = min(30.0, foreignWeight)
+        let changed = payload.localLibraryArtists != artistMap
+            || abs(payload.localChineseWeight - cappedCJK) > 0.01
+            || abs(payload.localForeignWeight - cappedForeign) > 0.01
+
+        payload.localLibraryArtists = artistMap
+        payload.localLibraryDisplayNames = nameMap
+        payload.localChineseWeight = cappedCJK
+        payload.localForeignWeight = cappedForeign
+        payload.didSeedLocalLibrary = !tracks.isEmpty
+        if changed {
+            needsHomeRefresh = true
+            save()
+        }
     }
 
     func snapshot(
         now: Date = .now,
         refreshNonce: Int? = nil,
-        includeOnlineFavorites: Bool = true
+        includeOnlineFavorites: Bool = true,
+        market: DiscoveryMarket = DiscoveryMarket(locale: .current)
     ) -> TasteSnapshot {
         var artistAffinities: [String: Double] = [:]
         var artistNames = payload.artistDisplayNames
@@ -251,6 +319,13 @@ final class TasteProfileStore {
             let value = Self.decayed(entry, at: now)
             if abs(value) >= 0.05 {
                 artistAffinities[key] = value
+            }
+        }
+
+        for (key, localScore) in payload.localLibraryArtists {
+            artistAffinities[key] = min(60, (artistAffinities[key] ?? 0) + localScore)
+            if artistNames[key] == nil, let display = payload.localLibraryDisplayNames[key] {
+                artistNames[key] = display
             }
         }
 
@@ -272,6 +347,36 @@ final class TasteProfileStore {
             }
         }
 
+        // 综合 4 路信号计算中文/外语权重：系统语言基线 + 本地曲库 + 搜索词 + 常听/收藏歌手
+        var chineseSignal: Double = market.prefersChineseBaseline ? 12.0 : 0.0
+        var foreignSignal: Double = market.prefersChineseBaseline ? 3.0 : 10.0
+
+        chineseSignal += payload.localChineseWeight
+        foreignSignal += payload.localForeignWeight
+
+        for (key, score) in tagAffinities where score > 0 {
+            let display = payload.tagDisplayNames[key] ?? key
+            let contribution = min(12.0, score * 1.2)
+            if Self.containsCJK(display) {
+                chineseSignal += contribution
+            } else {
+                foreignSignal += contribution
+            }
+        }
+        for (key, score) in artistAffinities where score > 0 {
+            let display = artistNames[key] ?? key
+            // 本地曲库已计入 localChineseWeight/localForeignWeight，此处仅叠加播放/搜索/收藏产生的增量
+            let nonLocalScore = max(0, score - (payload.localLibraryArtists[key] ?? 0))
+            guard nonLocalScore > 0 else { continue }
+            let contribution = min(15.0, nonLocalScore)
+            if Self.containsCJK(display) {
+                chineseSignal += contribution
+            } else {
+                foreignSignal += contribution
+            }
+        }
+        let chineseRatio = chineseSignal / max(1.0, chineseSignal + foreignSignal)
+
         let dislikedIDs = Set(payload.trackFeedback.compactMap { key, value in
             value.isDisliked ? key : nil
         })
@@ -287,14 +392,18 @@ final class TasteProfileStore {
             trackFeedback: payload.trackFeedback,
             dislikedTrackIDs: dislikedIDs,
             seedDayOffset: day + (refreshNonce ?? self.refreshNonce),
-            currentHour: hour
+            currentHour: hour,
+            chinesePreferenceRatio: chineseRatio
         )
     }
 
-    func snapshotForFeedRefresh(now: Date = .now) -> TasteSnapshot {
+    func snapshotForFeedRefresh(
+        now: Date = .now,
+        market: DiscoveryMarket = DiscoveryMarket(locale: .current)
+    ) -> TasteSnapshot {
         refreshNonce += 1
         needsHomeRefresh = false
-        return snapshot(now: now, refreshNonce: refreshNonce)
+        return snapshot(now: now, refreshNonce: refreshNonce, market: market)
     }
 
     private enum AffinityKind {

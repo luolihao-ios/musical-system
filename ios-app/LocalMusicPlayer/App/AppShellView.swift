@@ -23,7 +23,7 @@ struct AppShellView: View {
             fixtureTracks: initialOnlineResults.isEmpty ? nil : initialOnlineResults,
             feedLoader: { market in
                 let isPro = await MainActor.run { ProEntitlementStore.shared.isPro }
-                let taste = await MainActor.run { TasteProfileStore.shared.snapshotForFeedRefresh() }
+                let taste = await MainActor.run { TasteProfileStore.shared.snapshotForFeedRefresh(market: market) }
                 let feed = await OnlineCatalog.shared.discoveryFeed(for: market, taste: taste, isPro: isPro)
                 await MainActor.run {
                     TasteProfileStore.shared.recordHomeImpressions(feed.recommendations.prefix(6).map(\.id))

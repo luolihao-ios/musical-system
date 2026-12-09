@@ -76,6 +76,7 @@ actor OnlineCatalog: CatalogDownloading {
     static let shared = OnlineCatalog()
     private let session: URLSession
     private let iTunesStorefront: @Sendable () async -> String?
+    private var netEaseCache: [String: (date: Date, tracks: [CatalogTrack])] = [:]
     init(session: URLSession = .shared, iTunesStorefront: @escaping @Sendable () async -> String? = {
         let storefront = await Storefront.current
         return storefront?.countryCode
@@ -496,16 +497,33 @@ actor OnlineCatalog: CatalogDownloading {
         return items
     }
 
+    private func fetchNetEaseThrottled(_ queries: [String], maxConcurrent: Int = 3) async -> [String: [CatalogTrack]] {
+        let unique = queries
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty }
+            .removingDuplicateStrings()
+        guard !unique.isEmpty else { return [:] }
+        var result: [String: [CatalogTrack]] = [:]
+        var index = 0
+        while index < unique.count {
+            let slice = Array(unique[index..<min(unique.count, index + max(1, maxConcurrent))])
+            await withTaskGroup(of: (String, [CatalogTrack]).self) { group in
+                for q in slice {
+                    group.addTask { (q, (try? await self.searchNetEase(query: q)) ?? []) }
+                }
+                for await (q, tracks) in group {
+                    result[q] = tracks
+                }
+            }
+            index += max(1, maxConcurrent)
+        }
+        return result
+    }
+
     private func fetchNetEaseBatch(_ queries: [String]) async -> [CatalogTrack] {
         guard !queries.isEmpty else { return [] }
-        return await withTaskGroup(of: (Int, [CatalogTrack]).self) { group in
-            for (index, q) in queries.enumerated() {
-                group.addTask { (index, (try? await self.searchNetEase(query: q)) ?? []) }
-            }
-            var ordered: [(Int, [CatalogTrack])] = []
-            for await pair in group { ordered.append(pair) }
-            return ordered.sorted { $0.0 < $1.0 }.flatMap(\.1)
-        }
+        let map = await fetchNetEaseThrottled(queries, maxConcurrent: 2)
+        return queries.flatMap { map[$0.trimmingCharacters(in: .whitespacesAndNewlines)] ?? [] }
     }
 
     private func fetchNetEaseOptional(_ query: String?) async -> [CatalogTrack] {
@@ -522,20 +540,50 @@ actor OnlineCatalog: CatalogDownloading {
         return DiscoveryModel.playableTracks(Self.applySubscriptionTier(deduped, isPro: false))
     }
 
+    private static func fallbackChineseCategoryQuery(for category: DiscoveryCategory) -> String? {
+        switch category.id {
+        case "pop": return "华语热歌"
+        case "cantopop": return "粤语"
+        case "folk": return "民谣"
+        case "chill": return "钢琴轻音乐"
+        case "rnb": return "R&B 华语"
+        case "jazz": return "爵士"
+        case "guofeng": return "国风"
+        case "sleep": return "晚安纯音乐"
+        case "workout": return "电音"
+        default: return nil
+        }
+    }
+
     func tracks(forCategory category: DiscoveryCategory, isPro: Bool = ProEntitlementStore.cachedIsPro) async -> [CatalogTrack] {
-        let hasCJK = category.query.unicodeScalars.contains { (0x4E00...0x9FFF).contains($0.value) }
+        let hasCJK = TasteProfileStore.containsCJK(category.query)
         if isPro {
             if hasCJK {
-                async let ne = try? searchNetEase(query: category.query)
-                async let audius = try? OpenStreamingCatalog.shared.searchAudius(query: category.query, limit: 8)
-                let (neTracks, aTracks) = await (ne, audius)
-                let full = strictlyFullLength((neTracks ?? []) + (aTracks ?? []))
+                var collected = (try? await searchNetEase(query: category.query, limit: 30)) ?? []
+                var full = strictlyFullLength(collected)
+                if full.count < 6, let backupQuery = Self.fallbackChineseCategoryQuery(for: category) {
+                    let backup = (try? await searchNetEase(query: backupQuery, limit: 30)) ?? []
+                    collected += backup
+                    full = strictlyFullLength(collected)
+                }
+                if category.id == "western" || category.id == "workout" {
+                    let audiusQuery = category.id == "workout" ? "electronic" : "pop"
+                    let aTracks = (try? await OpenStreamingCatalog.shared.searchAudius(query: audiusQuery, limit: 10)) ?? []
+                    full = strictlyFullLength(collected + aTracks)
+                }
                 if !full.isEmpty { return full }
+                // 极端网络下网易云不可达时，兜底返回官方试听避免空白页
+                let fallbackITunes = (try? await searchITunes(query: category.query)) ?? []
+                let playableFallback = DiscoveryModel.playableTracks(Self.deduplicateByTitle(fallbackITunes))
+                if !playableFallback.isEmpty { return playableFallback }
             }
             async let audius = try? OpenStreamingCatalog.shared.searchAudius(query: category.query, limit: 12)
             async let archive = try? searchInternetArchive(query: category.query, maxDocuments: 4)
             let (audTracks, arcTracks) = await (audius, archive)
-            return strictlyFullLength((audTracks ?? []) + (arcTracks ?? []))
+            let globalFull = strictlyFullLength((audTracks ?? []) + (arcTracks ?? []))
+            if !globalFull.isEmpty { return globalFull }
+            let itunesFallback = (try? await searchITunes(query: category.query)) ?? []
+            return DiscoveryModel.playableTracks(Self.deduplicateByTitle(itunesFallback))
         }
 
         async let ne = try? searchNetEase(query: category.query)
@@ -550,48 +598,53 @@ actor OnlineCatalog: CatalogDownloading {
         taste: TasteSnapshot? = nil,
         isPro: Bool = ProEntitlementStore.cachedIsPro
     ) async -> DiscoveryFeed {
-        let effectiveTaste = taste ?? TasteSnapshot.neutral()
+        let effectiveTaste = taste ?? TasteSnapshot.neutral(prefersChineseBaseline: market.prefersChineseBaseline)
         let plan = RecommendationEngine.recallPlan(for: market, taste: effectiveTaste)
-        let isChineseMarket = ["CN", "TW", "HK", "MO"].contains(market.region.uppercased())
+        let isChineseMarket = market.prefersChineseBaseline
+            ? (effectiveTaste.chinesePreferenceRatio >= 0.35)
+            : (effectiveTaste.chinesePreferenceRatio >= 0.60)
 
         if !isPro {
             return await freeDiscoveryFeed(for: market, plan: plan, taste: effectiveTaste, isChineseMarket: isChineseMarket)
         }
 
         if isChineseMarket {
-            async let coreResults = fetchNetEaseBatch(plan.coreQueries)
-            async let tagResults = fetchNetEaseOptional(plan.tagQuery)
-            async let contextResults = try? searchNetEase(query: plan.contextQuery)
-            async let fresh0Results = try? searchNetEase(query: plan.freshQueries.first ?? "华语热歌")
-            async let fresh1Results = try? searchNetEase(query: plan.freshQueries.count > 1 ? plan.freshQueries[1] : "钢琴曲")
-            async let hotChartTask = try? searchNetEase(query: "华语热歌")
-            async let newChartTask = try? searchNetEase(query: "新歌速递")
-            async let classicChartTask = try? searchNetEase(query: "经典怀旧金曲")
-            async let focusTask = try? searchNetEase(query: "专注轻音乐")
-            async let nightTask = try? searchNetEase(query: "深夜治愈")
-            async let cantopopTask = try? searchNetEase(query: "经典粤语")
-            async let rnbTask = try? searchNetEase(query: "都市R&B")
-            async let guofengTask = try? searchNetEase(query: "国风精选")
-            async let jazzTask = try? searchNetEase(query: "爵士微醺")
-            async let electroTask = try? searchNetEase(query: "电子纯音乐")
+            let fresh0Key = plan.freshQueries.first ?? "华语热歌"
+            let fresh1Key = plan.freshQueries.count > 1 ? plan.freshQueries[1] : "钢琴曲"
+            let neQueries = plan.coreQueries
+                + (plan.tagQuery.map { [$0] } ?? [])
+                + [
+                    plan.contextQuery, fresh0Key, fresh1Key,
+                    "华语热歌", "新歌速递", "经典怀旧金曲", "专注轻音乐",
+                    "深夜治愈", "经典粤语", "都市R&B", "国风精选", "爵士微醺", "电子纯音乐"
+                ]
+
+            // 限流分批请求网易云（每批最多 3 个并发），避免瞬间并发过多触发 405 限流导致全盘空结果
+            async let neMapTask = fetchNetEaseThrottled(neQueries, maxConcurrent: 3)
             async let audiusTask = try? OpenStreamingCatalog.shared.trendingAudius(limit: 12)
             async let radioChineseTask = try? OpenStreamingCatalog.shared.fetchRadioStations(tag: "chinese", countryCode: "CN", limit: 8)
             async let radioChillTask = try? OpenStreamingCatalog.shared.fetchRadioStations(tag: "chill", limit: 8)
             async let radioJazzTask = try? OpenStreamingCatalog.shared.fetchRadioStations(tag: "jazz", limit: 8)
             async let openFallback = try? archiveGroups(query: nil, order: .popular, limit: 6)
 
-            let (coreTracks, tagTracks, contextTracksOpt, fresh0Opt, fresh1Opt) =
-                await (coreResults, tagResults, contextResults, fresh0Results, fresh1Results)
-            let (hotChartRaw, newChartRaw, classicChartRaw, focusRaw, nightRaw) =
-                await (hotChartTask, newChartTask, classicChartTask, focusTask, nightTask)
-            let (cantopopRaw, rnbRaw, guofengRaw, jazzRaw, electroRaw) =
-                await (cantopopTask, rnbTask, guofengTask, jazzTask, electroTask)
-            let (audiusOpt, radioChineseOpt, radioChillOpt, radioJazzOpt, archiveAlbums) =
-                await (audiusTask, radioChineseTask, radioChillTask, radioJazzTask, openFallback)
+            let (neMap, audiusOpt, radioChineseOpt, radioChillOpt, radioJazzOpt, archiveAlbums) =
+                await (neMapTask, audiusTask, radioChineseTask, radioChillTask, radioJazzTask, openFallback)
 
-            let contextTracks = contextTracksOpt ?? []
-            let fresh0Tracks = fresh0Opt ?? []
-            let fresh1Tracks = fresh1Opt ?? []
+            let coreTracks = plan.coreQueries.flatMap { neMap[$0] ?? [] }
+            let tagTracks = plan.tagQuery.flatMap { neMap[$0] } ?? []
+            let contextTracks = neMap[plan.contextQuery] ?? []
+            let fresh0Tracks = neMap[fresh0Key] ?? []
+            let fresh1Tracks = neMap[fresh1Key] ?? []
+            let hotChartRaw = neMap["华语热歌"]
+            let newChartRaw = neMap["新歌速递"]
+            let classicChartRaw = neMap["经典怀旧金曲"]
+            let focusRaw = neMap["专注轻音乐"]
+            let nightRaw = neMap["深夜治愈"]
+            let cantopopRaw = neMap["经典粤语"]
+            let rnbRaw = neMap["都市R&B"]
+            let guofengRaw = neMap["国风精选"]
+            let jazzRaw = neMap["爵士微醺"]
+            let electroRaw = neMap["电子纯音乐"]
             let audiusTracks = audiusOpt ?? []
             let albums = archiveAlbums ?? []
 
@@ -601,7 +654,10 @@ actor OnlineCatalog: CatalogDownloading {
             candidates.append(contentsOf: contextTracks.map { RecallCandidate(track: $0, channel: .timeContext) })
             candidates.append(contentsOf: fresh0Tracks.map { RecallCandidate(track: $0, channel: .dailyFresh) })
             candidates.append(contentsOf: fresh1Tracks.map { RecallCandidate(track: $0, channel: .exploration) })
-            candidates.append(contentsOf: audiusTracks.map { RecallCandidate(track: $0, channel: .dailyFresh) })
+            candidates.append(contentsOf: (hotChartRaw ?? []).prefix(8).map { RecallCandidate(track: $0, channel: .dailyFresh) })
+            // 仅将少量 Audius 曲目作为探索位注入中文「继续发现」，避免外语歌曲刷屏首页推荐
+            let audiusExploreLimit = effectiveTaste.chinesePreferenceRatio >= 0.60 ? 2 : 6
+            candidates.append(contentsOf: audiusTracks.prefix(audiusExploreLimit).map { RecallCandidate(track: $0, channel: .exploration) })
 
             let fullCandidates = candidates.filter { !$0.track.isShortPreview && $0.track.previewURL != nil }
             let rankedRecs = RecommendationEngine.rankAndDiversify(fullCandidates, taste: effectiveTaste, limit: 12)
@@ -829,30 +885,67 @@ actor OnlineCatalog: CatalogDownloading {
         return data
     }
 
-    private func searchNetEase(query: String, limit: Int = 25) async throws -> [CatalogTrack] {
-        var c = URLComponents(string: "https://music.163.com/api/search/get/web")!
-        c.queryItems = [URLQueryItem(name: "s", value: query), URLQueryItem(name: "type", value: "1"), URLQueryItem(name: "limit", value: String(limit))]
-        let object = try JSONSerialization.jsonObject(with: try await requestData(c.url!)) as? [String: Any]
-        let songs = (object?["result"] as? [String: Any])?["songs"] as? [[String: Any]] ?? []
+    private func searchNetEase(query: String, limit: Int = 30) async throws -> [CatalogTrack] {
+        let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return [] }
+        let cacheKey = "\(trimmed.lowercased())#\(limit)"
+        if let cached = netEaseCache[cacheKey], Date().timeIntervalSince(cached.date) < 300, !cached.tracks.isEmpty {
+            return cached.tracks
+        }
+
+        let endpoints = [
+            "https://music.163.com/api/cloudsearch/pc",
+            "https://music.163.com/api/search/get"
+        ]
+        var songs: [[String: Any]] = []
+        for base in endpoints {
+            var c = URLComponents(string: base)!
+            c.queryItems = [
+                URLQueryItem(name: "s", value: trimmed),
+                URLQueryItem(name: "type", value: "1"),
+                URLQueryItem(name: "limit", value: String(limit))
+            ]
+            var request = URLRequest(url: c.url!)
+            request.timeoutInterval = 12
+            request.setValue("https://music.163.com/", forHTTPHeaderField: "Referer")
+            request.setValue(
+                "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148",
+                forHTTPHeaderField: "User-Agent"
+            )
+            guard let (data, response) = try? await session.data(for: request),
+                  let http = response as? HTTPURLResponse,
+                  (200..<300).contains(http.statusCode),
+                  let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+                  (object["code"] as? Int) == 200,
+                  let list = (object["result"] as? [String: Any])?["songs"] as? [[String: Any]],
+                  !list.isEmpty else {
+                continue
+            }
+            songs = list
+            break
+        }
+        guard !songs.isEmpty else { return [] }
+
         let parsed: [(id: Int, title: String, artist: String, fee: Int, picUrl: String?)] = songs.compactMap { song in
             guard let id = song["id"] as? Int,
-                  let title = song["name"] as? String,
-                  let artists = song["artists"] as? [[String: Any]],
-                  let artist = artists.first?["name"] as? String else { return nil }
+                  let title = song["name"] as? String else { return nil }
+            let artistList = (song["ar"] as? [[String: Any]]) ?? (song["artists"] as? [[String: Any]]) ?? []
+            guard let artist = artistList.first?["name"] as? String else { return nil }
             let fee = song["fee"] as? Int ?? 0
-            let picUrl = (song["album"] as? [String: Any])?["picUrl"] as? String
+            let albumDict = (song["al"] as? [String: Any]) ?? (song["album"] as? [String: Any])
+            let picUrl = albumDict?["picUrl"] as? String
             return (id, title, artist, fee, picUrl)
         }
         // 只把网易云公开免费全曲 (fee == 0 或 8) 标为可播；VIP 曲目 (fee == 1) 外链会 404，不伪装为可播。
         let freeItems = parsed.filter { $0.fee == 0 || $0.fee == 8 }
         let lockedItems = parsed.filter { $0.fee != 0 && $0.fee != 8 }
         let ordered = Array(freeItems.prefix(25)) + Array(lockedItems.prefix(10))
-        let ids = ordered.map(\.id)
-        let artworkMap = await fetchNetEaseArtworks(ids: ids)
-        return ordered.map { item in
+        let missingArtworkIDs = ordered.filter { ($0.picUrl ?? "").isEmpty }.map(\.id)
+        let artworkMap = missingArtworkIDs.isEmpty ? [:] : await fetchNetEaseArtworks(ids: missingArtworkIDs)
+        let tracks = ordered.map { item in
             let isFreeFullTrack = (item.fee == 0 || item.fee == 8)
             let streamURL = isFreeFullTrack ? URL(string: "https://music.163.com/song/media/outer/url?id=\(item.id).mp3") : nil
-            let rawArt = artworkMap[item.id] ?? item.picUrl
+            let rawArt = (item.picUrl?.isEmpty == false ? item.picUrl : nil) ?? artworkMap[item.id]
             let artwork = rawArt.flatMap { value -> URL? in
                 let httpsValue = value.hasPrefix("http://") ? "https://" + value.dropFirst(7) : value
                 let resized = httpsValue.contains("?") ? httpsValue : httpsValue + "?param=400y400"
@@ -870,6 +963,14 @@ actor OnlineCatalog: CatalogDownloading {
                 isShortPreviewOverride: false
             )
         }
+        if !tracks.isEmpty {
+            netEaseCache[cacheKey] = (Date(), tracks)
+            if netEaseCache.count > 60 {
+                let cutoff = Date().addingTimeInterval(-300)
+                netEaseCache = netEaseCache.filter { $0.value.date > cutoff }
+            }
+        }
+        return tracks
     }
 
     private func fetchNetEaseArtworks(ids: [Int]) async -> [Int: String] {

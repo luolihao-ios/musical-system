@@ -49,16 +49,31 @@ enum RecommendationEngine {
     ]
 
     static func recallPlan(for market: DiscoveryMarket, taste: TasteSnapshot) -> DiscoveryRecallPlan {
-        let isChineseMarket = ["CN", "TW", "HK", "MO"].contains(market.region.uppercased())
+        let isChineseMarket = market.prefersChineseBaseline
+            ? (taste.chinesePreferenceRatio >= 0.40)
+            : (taste.chinesePreferenceRatio >= 0.60)
         let offset = max(0, taste.seedDayOffset)
 
-        let sortedArtists = taste.artistAffinities
+        let rankedArtistPairs = taste.artistAffinities
             .filter { $0.value > 1.2 }
             .sorted {
                 $0.value == $1.value ? $0.key < $1.key : $0.value > $1.value
             }
-            .prefix(6)
-            .map { taste.artistDisplayNames[$0.key] ?? $0.key }
+            .prefix(8)
+            .map { (name: taste.artistDisplayNames[$0.key] ?? $0.key, score: $0.value) }
+
+        let sortedArtists: [String]
+        if isChineseMarket && taste.chinesePreferenceRatio >= 0.60 {
+            let chineseArtists = rankedArtistPairs.filter { TasteProfileStore.containsCJK($0.name) }.map(\.name)
+            // 华人用户偶听一首外文歌时，不允许单个低频外文歌手独占全部核心召回槽
+            let foreignArtists = rankedArtistPairs
+                .filter { !TasteProfileStore.containsCJK($0.name) && $0.score >= 5.0 }
+                .prefix(1)
+                .map(\.name)
+            sortedArtists = chineseArtists + foreignArtists
+        } else {
+            sortedArtists = rankedArtistPairs.map(\.name)
+        }
 
         var coreQueries: [String] = []
         if let first = sortedArtists.first {
@@ -247,6 +262,15 @@ enum RecommendationEngine {
         value += !candidate.track.isShortPreview ? 3.5 : -2.5
         value += candidate.track.artworkURL != nil ? 1.5 : -1.0
 
+        let isChineseTrack = TasteProfileStore.containsCJK(candidate.track.title + " " + candidate.track.artist)
+        if taste.chinesePreferenceRatio >= 0.55 {
+            let strength = taste.chinesePreferenceRatio - 0.5
+            value += isChineseTrack ? (strength * 8.0) : -(strength * 4.0)
+        } else if taste.chinesePreferenceRatio <= 0.45 {
+            let strength = 0.5 - taste.chinesePreferenceRatio
+            value += isChineseTrack ? -(strength * 3.0) : (strength * 6.0)
+        }
+
         if let playedAt = feedback?.lastPlayedAt {
             let elapsed = max(0, now.timeIntervalSince(playedAt))
             if elapsed < 12 * 3_600 {
@@ -292,6 +316,7 @@ enum RecommendationEngine {
             let canonicalID: String
             let artistKey: String
             let normalizedTitle: String
+            let isChinese: Bool
             let score: Double
         }
 
@@ -303,11 +328,13 @@ enum RecommendationEngine {
                 continue
             }
             let titleNorm = CoverQueryPolicy.foldingChinese(CoverQueryPolicy.cleanedTitle(candidate.track.title))
+            let isChinese = TasteProfileStore.containsCJK(candidate.track.title + " " + candidate.track.artist)
             bestByID[cid] = ScoredEntry(
                 candidate: candidate,
                 canonicalID: cid,
                 artistKey: TasteProfileStore.normalizedKey(candidate.track.artist),
                 normalizedTitle: titleNorm.isEmpty ? candidate.track.title.lowercased() : titleNorm,
+                isChinese: isChinese,
                 score: entryScore
             )
         }
@@ -329,16 +356,30 @@ enum RecommendationEngine {
         }
         guard !remaining.isEmpty else { return [] }
 
+        let preferChineseQuota = taste.chinesePreferenceRatio >= 0.60 && remaining.contains(where: \.isChinese)
+        let maxForeignCount = preferChineseQuota
+            ? max(1, Int(round(Double(limit) * (1.0 - taste.chinesePreferenceRatio))))
+            : limit
+
         var selected: [ScoredEntry] = []
-        let heroIndex = remaining.firstIndex {
-            !$0.candidate.track.isShortPreview && $0.candidate.track.artworkURL != nil
-        } ?? 0
+        let heroIndex: Int
+        if preferChineseQuota,
+           let cnHero = remaining.firstIndex(where: {
+               $0.isChinese && !$0.candidate.track.isShortPreview && $0.candidate.track.artworkURL != nil
+           }) {
+            heroIndex = cnHero
+        } else {
+            heroIndex = remaining.firstIndex {
+                !$0.candidate.track.isShortPreview && $0.candidate.track.artworkURL != nil
+            } ?? 0
+        }
         selected.append(remaining.remove(at: heroIndex))
 
         let explorationChannels: Set<RecallChannel> = [.timeContext, .dailyFresh, .exploration]
 
         while selected.count < limit && !remaining.isEmpty {
             let recentArtists = selected.suffix(3).map(\.artistKey)
+            let foreignCount = selected.filter { !$0.isChinese }.count
             var artistCounts: [String: Int] = [:]
             for item in selected {
                 artistCounts[item.artistKey, default: 0] += 1
@@ -348,6 +389,9 @@ enum RecommendationEngine {
             let needsExplorationQuota = limit >= 6 && selected.count >= limit - 2 && explorationCount < 2
 
             func passesSpacing(_ entry: ScoredEntry) -> Bool {
+                if preferChineseQuota && !entry.isChinese && foreignCount >= maxForeignCount {
+                    return false
+                }
                 if TasteProfileStore.isGenericArtist(entry.candidate.track.artist) {
                     return true
                 }

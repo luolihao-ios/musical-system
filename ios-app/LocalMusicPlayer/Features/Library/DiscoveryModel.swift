@@ -21,8 +21,7 @@ struct DiscoveryCategory: Identifiable, Hashable, Sendable {
     let accentHex: UInt32
 
     static func presets(for market: DiscoveryMarket) -> [DiscoveryCategory] {
-        let isChinese = ["CN", "TW", "HK", "MO"].contains(market.region.uppercased())
-        if isChinese {
+        if market.prefersChineseBaseline {
             return [
                 .init(id: "pop", title: String(localized: "华语流行"), query: "华语流行", systemImage: "music.mic", accentHex: 0x0EA5E9),
                 .init(id: "cantopop", title: String(localized: "经典粤语"), query: "经典粤语", systemImage: "star.fill", accentHex: 0xF59E0B),
@@ -67,20 +66,33 @@ struct DiscoveryFeed: Codable, Sendable {
 
 struct DiscoveryMarket: Sendable, Equatable {
     let region: String
+    let languageCode: String
     let regionalQuery: String
     let openQuery: String
 
-    init(locale: Locale) {
+    var prefersChineseBaseline: Bool {
+        ["CN", "TW", "HK", "MO"].contains(region.uppercased())
+            || languageCode.lowercased().hasPrefix("zh")
+    }
+
+    init(locale: Locale, preferredLanguages: [String] = Locale.preferredLanguages) {
         let identifier = locale.region?.identifier ?? "001"
+        let explicitLang = locale.language.languageCode?.identifier ?? ""
+        let resolvedLang = !explicitLang.isEmpty
+            ? explicitLang
+            : (preferredLanguages.first ?? "en")
+        let isChinese = ["CN", "TW", "HK", "MO"].contains(identifier.uppercased())
+            || resolvedLang.lowercased().hasPrefix("zh")
         let queries: (regional: String, open: String)
         switch identifier {
         case "CN": queries = ("轻音乐", "piano")
         case "TW", "HK", "MO": queries = ("輕音樂", "acoustic")
         case "JP": queries = ("ピアノ", "piano")
         case "FR", "BE": queries = ("chanson", "chanson")
-        default: queries = ("acoustic", "acoustic")
+        default: queries = isChinese ? ("轻音乐", "piano") : ("acoustic", "acoustic")
         }
         region = identifier
+        languageCode = resolvedLang
         regionalQuery = queries.regional
         openQuery = queries.open
     }
@@ -103,11 +115,13 @@ final class DiscoveryModel {
     private let isFixture: Bool
     private var feedCacheKey: String {
         let tier = ProEntitlementStore.cachedIsPro ? "pro" : "free"
-        return "discovery.feed.v4.\(tier).\(market.region)"
+        let localeTag = market.prefersChineseBaseline ? "zh-\(market.region)" : market.region
+        return "discovery.feed.v5.\(tier).\(localeTag)"
     }
     private var cacheKey: String {
         let tier = ProEntitlementStore.cachedIsPro ? "pro" : "free"
-        return "discovery.recommendations.v2.\(tier).\(market.region)"
+        let localeTag = market.prefersChineseBaseline ? "zh-\(market.region)" : market.region
+        return "discovery.recommendations.v3.\(tier).\(localeTag)"
     }
 
     init(

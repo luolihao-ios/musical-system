@@ -192,6 +192,58 @@ final class RecommendationEngineTests: XCTestCase {
         XCTAssertEqual(ranked.filter { $0.title.contains("晴天") }.count, 1)
     }
 
+    func testSingleForeignPlayDoesNotHijackChineseUserWeightedHomeFeed() {
+        let fileURL = temporaryProfileURL()
+        defer { try? FileManager.default.removeItem(at: fileURL) }
+        let store = TasteProfileStore(fileURL: fileURL)
+        let now = Date(timeIntervalSince1970: 1_700_000_000)
+        // 即使系统地区在美区，只要系统语言是中文，基线仍识别为华语用户
+        let chineseInUS = DiscoveryMarket(locale: Locale(identifier: "zh_US"))
+        XCTAssertTrue(chineseInUS.prefersChineseBaseline)
+        XCTAssertFalse(DiscoveryMarket(locale: Locale(identifier: "en_US")).prefersChineseBaseline)
+
+        // 本地导入华语歌曲 + 搜索华语歌手 + 偶尔完整播放 1 首外文歌
+        let localChinese = [
+            TrackSnapshot(id: "loc-1", title: "晴天", artist: "周杰伦", album: "", duration: 240, sourceKind: .importedFile, sourceReference: "/1.mp3", artworkReference: nil, isLiked: true),
+            TrackSnapshot(id: "loc-2", title: "天黑黑", artist: "孙燕姿", album: "", duration: 240, sourceKind: .importedFile, sourceReference: "/2.mp3", artworkReference: nil, isLiked: false),
+            TrackSnapshot(id: "loc-3", title: "十年", artist: "陈奕迅", album: "", duration: 240, sourceKind: .importedFile, sourceReference: "/3.mp3", artworkReference: nil, isLiked: false)
+        ]
+        store.syncLocalLibrary(localChinese, now: now)
+        store.recordSearchQuery("周杰伦", now: now)
+        store.recordPlaybackOutcome(
+            trackID: "audius-foreign-1",
+            artist: "Random Foreign DJ",
+            playedSeconds: 200,
+            duration: 210,
+            wasManualSkip: false,
+            now: now
+        )
+
+        let snap = store.snapshot(now: now, refreshNonce: 0, includeOnlineFavorites: false, market: chineseInUS)
+        XCTAssertGreaterThan(snap.chinesePreferenceRatio, 0.70)
+
+        let plan = RecommendationEngine.recallPlan(for: chineseInUS, taste: snap)
+        XCTAssertTrue(plan.coreQueries.contains("周杰伦"))
+        XCTAssertFalse(plan.coreQueries.contains("Random Foreign DJ"))
+
+        let url = URL(string: "https://example.org/audio.mp3")!
+        let art = URL(string: "https://example.org/art.jpg")!
+        var candidates: [RecallCandidate] = []
+        for idx in 1...8 {
+            candidates.append(RecallCandidate(
+                track: CatalogTrack(id: "cn-\(idx)", title: "华语好歌\(idx)", artist: "华语歌手\(idx)", audioURL: url, license: .unknown, provider: "网易云音乐", previewURL: url, artworkURL: art),
+                channel: .dailyFresh
+            ))
+            candidates.append(RecallCandidate(
+                track: CatalogTrack(id: "en-\(idx)", title: "Foreign Song \(idx)", artist: idx == 1 ? "Random Foreign DJ" : "Foreign Artist \(idx)", audioURL: url, license: .publicDomain, provider: "Audius", previewURL: url, artworkURL: art),
+                channel: .exploration
+            ))
+        }
+        let ranked = RecommendationEngine.rankAndDiversify(candidates, taste: snap, limit: 10, now: now)
+        let chineseCount = ranked.filter { TasteProfileStore.containsCJK($0.title + $0.artist) }.count
+        XCTAssertGreaterThanOrEqual(chineseCount, 7)
+    }
+
     private func temporaryProfileURL() -> URL {
         FileManager.default.temporaryDirectory.appendingPathComponent("taste-test-\(UUID()).json")
     }
