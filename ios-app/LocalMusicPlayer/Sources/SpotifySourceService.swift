@@ -264,7 +264,38 @@ final class SpotifySourceService: NSObject, ASWebAuthenticationPresentationConte
         guard (200..<300).contains(http.statusCode) else {
             throw URLError(.badServerResponse)
         }
-        return try Self.decodeSavedTracks(data)
+        var combined = try Self.decodeSavedTracks(data)
+        let playlistTracks = await requestPlaylistTracks(accessToken: accessToken)
+        var seen = Set(combined.map(\.id))
+        for item in playlistTracks where seen.insert(item.id).inserted {
+            combined.append(item)
+        }
+        return combined
+    }
+
+    private func requestPlaylistTracks(accessToken: String) async -> [SpotifyTrackItem] {
+        var listReq = URLRequest(url: URL(string: "https://api.spotify.com/v1/me/playlists?limit=10")!)
+        listReq.timeoutInterval = 10
+        listReq.setValue("Bearer \(accessToken)", forHTTPHeaderField: "Authorization")
+        guard let (listData, listResp) = try? await URLSession.shared.data(for: listReq),
+              let http = listResp as? HTTPURLResponse, (200..<300).contains(http.statusCode),
+              let root = try? JSONSerialization.jsonObject(with: listData) as? [String: Any],
+              let playlists = root["items"] as? [[String: Any]] else {
+            return []
+        }
+        var all: [SpotifyTrackItem] = []
+        for playlist in playlists.prefix(6) {
+            guard let pid = playlist["id"] as? String, !pid.isEmpty,
+                  let url = URL(string: "https://api.spotify.com/v1/playlists/\(pid)/tracks?limit=50") else { continue }
+            var tracksReq = URLRequest(url: url)
+            tracksReq.timeoutInterval = 10
+            tracksReq.setValue("Bearer \(accessToken)", forHTTPHeaderField: "Authorization")
+            guard let (tData, tResp) = try? await URLSession.shared.data(for: tracksReq),
+                  let tHttp = tResp as? HTTPURLResponse, (200..<300).contains(tHttp.statusCode),
+                  let items = try? Self.decodeSavedTracks(tData) else { continue }
+            all.append(contentsOf: items)
+        }
+        return all
     }
 
     nonisolated static func decodeSavedTracks(_ data: Data) throws -> [SpotifyTrackItem] {

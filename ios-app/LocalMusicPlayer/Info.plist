@@ -26,6 +26,8 @@
     <string>APPL</string>
     <key>ITSAppUsesNonExemptEncryption</key>
     <false/>
+    <key>SpotifyClientID</key>
+    <string>d3f2ec3285344bc28c84e703b2a261ca</string>
     <key>CFBundleURLTypes</key>
     <array><dict><key>CFBundleURLName</key><string>com.luolihao.musicalsystem.import</string><key>CFBundleURLSchemes</key><array><string>musemusic</string></array></dict></array>
     <key>CFBundleShortVersionString</key>
