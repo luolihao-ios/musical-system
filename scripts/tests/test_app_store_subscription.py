@@ -60,6 +60,16 @@ class FakeSubscriptionAPI:
             return {"data": self.availability}
         if method == "GET" and path == "apps/6806107359/appAvailabilityV2":
             return {"data": {"id": "app-avail-1", "attributes": {"availableInNewTerritories": True}}}
+        if method == "GET" and path.startswith("v2/appAvailabilities/app-avail-1/territoryAvailabilities"):
+            return {"data": [
+                {"id": "ta-1", "attributes": {"available": True}, "relationships": {"territory": {"data": {"id": "USA"}}}},
+                {"id": "ta-2", "attributes": {"available": True}, "relationships": {"territory": {"data": {"id": "CHN"}}}},
+            ]}
+        if method == "GET" and path.startswith("bundleIds"):
+            return {
+                "data": [{"id": "bid-1"}],
+                "included": [{"id": "cap-1", "attributes": {"capabilityType": "IN_APP_PURCHASE"}}],
+            }
         if method == "POST" and path == "subscriptionGroupLocalizations":
             loc = {"id": f"gloc-{len(self.group_locs) + 1}", "attributes": dict(payload["data"]["attributes"])}
             self.group_locs.append(loc)
@@ -103,6 +113,7 @@ class AppStoreSubscriptionTests(unittest.TestCase):
             self.assertTrue(first["availability"]["includesUSA"])
             self.assertEqual(first["prices"]["count"], 1)
             self.assertEqual(first["appAvailability"]["usaChn"]["USA"], True)
+            self.assertTrue(first["bundleCapabilities"]["hasInAppPurchase"])
             self.assertFalse(first["submittedForReview"])
 
             second = submod.sync_subscription(api, apply=True, screenshot_path=shot)

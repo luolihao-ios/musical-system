@@ -252,14 +252,15 @@ def ensure_subscription_availability(api, sub_id: str, apply: bool = True) -> di
             codes = {t["id"] for t in territories}
         except RuntimeError:
             codes = set()
-        return {
-            "action": "existing",
-            "id": avail_id,
-            "availableInNewTerritories": existing.get("attributes", {}).get("availableInNewTerritories"),
-            "territoryCount": len(codes),
-            "includesUSA": "USA" in codes,
-            "includesCHN": "CHN" in codes,
-        }
+        if ("USA" in codes and "CHN" in codes) or not apply:
+            return {
+                "action": "existing",
+                "id": avail_id,
+                "availableInNewTerritories": existing.get("attributes", {}).get("availableInNewTerritories"),
+                "territoryCount": len(codes),
+                "includesUSA": "USA" in codes,
+                "includesCHN": "CHN" in codes,
+            }
 
     if not apply:
         return {"action": "missing"}
@@ -282,7 +283,7 @@ def ensure_subscription_availability(api, sub_id: str, apply: bool = True) -> di
         },
     )["data"]
     return {
-        "action": "created",
+        "action": "updated" if existing else "created",
         "id": created["id"],
         "territoryCount": len(all_territories),
         "includesUSA": any(t["id"] == "USA" for t in all_territories),
@@ -303,16 +304,29 @@ def inspect_subscription_prices(api, sub_id: str) -> dict:
         return {"error": str(exc)}
 
 
+def call_v2_json(api, path: str) -> dict:
+    if not hasattr(api, "token"):
+        return api.call(f"v2/{path}")
+    req = urllib.request.Request(
+        "https://api.appstoreconnect.apple.com/v2/" + path,
+        headers={"Authorization": "Bearer " + api.token, "Content-Type": "application/json"},
+    )
+    with urllib.request.urlopen(req, timeout=60) as resp:
+        raw = resp.read()
+        return json.loads(raw) if raw else {}
+
+
 def inspect_app_availability(api) -> dict:
     try:
         avail = api.call(f"apps/{APP_ID}/appAvailabilityV2").get("data")
         if not avail or not avail.get("id"):
             return {"status": "missing"}
-        territories = api.list_all(
-            f"appAvailabilities/{avail['id']}/territoryAvailabilities?limit=200"
+        payload = call_v2_json(
+            api,
+            f"appAvailabilities/{avail['id']}/territoryAvailabilities?limit=200&include=territory",
         )
         summary = {}
-        for item in territories:
+        for item in payload.get("data", []):
             rel_id = (
                 item.get("relationships", {})
                 .get("territory", {})
@@ -324,8 +338,26 @@ def inspect_app_availability(api) -> dict:
         return {
             "id": avail["id"],
             "availableInNewTerritories": avail.get("attributes", {}).get("availableInNewTerritories"),
-            "territoryCount": len(territories),
+            "territoryCount": len(payload.get("data", [])),
             "usaChn": summary,
+        }
+    except Exception as exc:
+        return {"error": str(exc)}
+
+
+def inspect_bundle_capabilities(api) -> dict:
+    try:
+        resp = api.call(f"bundleIds?filter[identifier]={BUNDLE_ID}&include=bundleIdCapabilities")
+        included = resp.get("included", [])
+        caps = sorted({
+            item.get("attributes", {}).get("capabilityType")
+            for item in included
+            if item.get("attributes", {}).get("capabilityType")
+        })
+        return {
+            "bundleRecordCount": len(resp.get("data", [])),
+            "capabilities": caps,
+            "hasInAppPurchase": "IN_APP_PURCHASE" in caps,
         }
     except RuntimeError as exc:
         return {"error": str(exc)}
@@ -357,6 +389,7 @@ def sync_subscription(api, apply: bool = True, screenshot_path: Path = DEFAULT_R
         report["availability"] = ensure_subscription_availability(api, sub_id, apply=False)
         report["prices"] = inspect_subscription_prices(api, sub_id)
         report["appAvailability"] = inspect_app_availability(api)
+        report["bundleCapabilities"] = inspect_bundle_capabilities(api)
         return report
 
     report["groupLocalizations"] = upsert_group_localizations(api, group_id)
@@ -366,6 +399,7 @@ def sync_subscription(api, apply: bool = True, screenshot_path: Path = DEFAULT_R
     report["availability"] = ensure_subscription_availability(api, sub_id, apply=True)
     report["prices"] = inspect_subscription_prices(api, sub_id)
     report["appAvailability"] = inspect_app_availability(api)
+    report["bundleCapabilities"] = inspect_bundle_capabilities(api)
 
     refreshed = api.call(f"subscriptions/{sub_id}")["data"]["attributes"]
     report["finalState"] = refreshed.get("state")
