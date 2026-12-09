@@ -254,6 +254,36 @@ final class MusicSourceStore {
         }
     }
 
+    func searchConnectedSources(query: String) async -> [CatalogTrack] {
+        let keyword = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !keyword.isEmpty else { return [] }
+        let enabledConfigs = configs.values.filter(\.isEnabled)
+        guard !enabledConfigs.isEmpty else { return [] }
+        syncStreamAuthHeaders()
+
+        return await withTaskGroup(of: [CatalogTrack].self) { group in
+            for config in enabledConfigs {
+                group.addTask {
+                    switch config.effectiveProtocol {
+                    case .subsonic:
+                        return (try? await OpenSubsonicClient.shared.fetchTracks(config: config, query: keyword)) ?? []
+                    case .emby, .jellyfin:
+                        return (try? await EmbyJellyfinClient.shared.fetchAudioTracks(config: config, query: keyword)) ?? []
+                    case .googleDrive:
+                        return (try? await GoogleDriveClient.shared.fetchAudioFiles(config: config, query: keyword)) ?? []
+                    case .webdav, .appleMusic:
+                        return []
+                    }
+                }
+            }
+            var merged: [CatalogTrack] = []
+            for await batch in group {
+                merged.append(contentsOf: batch)
+            }
+            return merged
+        }
+    }
+
     private func registerAuthHeaders(for config: MusicSourceConfig) {
         switch config.effectiveProtocol {
         case .webdav:

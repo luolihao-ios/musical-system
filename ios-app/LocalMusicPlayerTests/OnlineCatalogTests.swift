@@ -53,7 +53,7 @@ final class OnlineCatalogTests: XCTestCase {
         XCTAssertFalse(radios.first?.isShortPreview ?? true)
     }
 
-    func testSubscriptionTierMixes80PercentPreviewForFreeAnd100PercentFullForPro() {
+    func testSubscriptionTierMixes80PercentPreviewForFreeAndKeepsAllFullFirstForPro() {
         let url = URL(string: "https://example.org/audio.mp3")!
         let shortTracks = (1...8).map { idx in
             CatalogTrack(id: "short-\(idx)", title: "Short \(idx)", artist: "A \(idx)", audioURL: url, license: .unknown, provider: "iTunes · US", previewURL: url)
@@ -69,8 +69,16 @@ final class OnlineCatalogTests: XCTestCase {
         XCTAssertEqual(freePlayable.filter { !$0.isShortPreview }.count, 2)
 
         let proResults = OnlineCatalog.applySubscriptionTier(shortTracks + fullTracks, isPro: true)
-        XCTAssertEqual(proResults.count, 8)
-        XCTAssertTrue(proResults.allSatisfy { !$0.isShortPreview })
+        XCTAssertEqual(proResults.count, 16)
+        XCTAssertEqual(proResults.prefix(8).filter { !$0.isShortPreview }.count, 8)
+        XCTAssertGreaterThan(proResults.count, freePlayable.count)
+
+        let dupes = [
+            CatalogTrack(id: "n1", title: "晴天", artist: "歌手A", audioURL: url, license: .unknown, previewURL: url),
+            CatalogTrack(id: "n2", title: "晴天 (Live)", artist: "歌手B", audioURL: url, license: .unknown, previewURL: url),
+            CatalogTrack(id: "n3", title: "七里香", artist: "歌手C", audioURL: url, license: .unknown, previewURL: url)
+        ]
+        XCTAssertEqual(OnlineCatalog.deduplicateByTitle(dupes).map(\.id), ["n1", "n3"])
     }
 
     func testOnlyOpenLicensedResultsCanBeDownloaded() {

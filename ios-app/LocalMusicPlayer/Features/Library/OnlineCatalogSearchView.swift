@@ -183,6 +183,13 @@ struct OnlineCatalogSearchView: View {
                     Text("找到曲目信息，暂无可试听音源").foregroundStyle(.secondary)
                 }
 
+                if !isShowingSuggestions && !loading && !filteredResults.isEmpty && proStore.isPro && filteredResults.allSatisfy({ $0.previewURL == nil || $0.isShortPreview }) {
+                    Text("部分版权曲目仅提供官方试听，可在底部「源」挂载个人 NAS / 网盘或 Apple Music 畅听全曲")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .listRowBackground(Color.clear)
+                }
+
                 if !isShowingSuggestions {
                     ForEach(filteredResults) { track in
                         HStack(alignment: .center, spacing: 10) {
@@ -448,22 +455,33 @@ struct OnlineCatalogSearchView: View {
             defer {
                 if searchGeneration == generation { loading = false; searchTask = nil }
             }
+            let isPro = proStore.isPro
+            async let cloudTask: [CatalogTrack] = isPro
+                ? MusicSourceStore.shared.searchConnectedSources(query: keyword)
+                : []
+            var onlineTracks: [CatalogTrack] = []
+            var onlineError: Error?
             do {
-                let found = try await OnlineCatalog.shared.search(query: keyword, isPro: proStore.isPro, onUpdate: { visible in
+                onlineTracks = try await OnlineCatalog.shared.search(query: keyword, isPro: isPro, onUpdate: { visible in
                     guard searchGeneration == generation, !Task.isCancelled else { return }
                     results = visible
                     if selectedSource == "all", visible.contains(where: { $0.previewURL != nil }) {
                         selectedSource = "playable"
                     }
                 })
-                guard searchGeneration == generation, !Task.isCancelled else { return }
-                results = found
-                if selectedSource == "all", found.contains(where: { $0.previewURL != nil }) {
+            } catch {
+                onlineError = error
+            }
+            let cloudTracks = await cloudTask
+            guard searchGeneration == generation, !Task.isCancelled else { return }
+            let combined = cloudTracks + onlineTracks
+            if combined.isEmpty, onlineError != nil {
+                searchFailed = true
+            } else {
+                results = combined
+                if selectedSource == "all", combined.contains(where: { $0.previewURL != nil }) {
                     selectedSource = "playable"
                 }
-            } catch {
-                guard searchGeneration == generation, !Task.isCancelled else { return }
-                searchFailed = true
             }
         }
     }

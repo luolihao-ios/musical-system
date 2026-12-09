@@ -221,8 +221,12 @@ enum RecommendationEngine {
         }
 
         let titleKey = candidate.track.title.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        if CoverQueryPolicy.hasRejectedVariant(candidateTitle: candidate.track.title, queryTitle: "")
+            || titleKey.contains("0.8x") || titleKey.contains("1.2x") {
+            value -= 14.0
+        }
         let positiveTagMatched = taste.tagAffinities.contains { key, tagScore in
-            tagScore > 0 && !key.isEmpty && (titleKey.contains(key) || artistKey.contains(key))
+            tagScore > 0 && !key.isEmpty && artistKey.contains(key)
         }
         if positiveTagMatched {
             value += 3.5
@@ -287,6 +291,7 @@ enum RecommendationEngine {
             let candidate: RecallCandidate
             let canonicalID: String
             let artistKey: String
+            let normalizedTitle: String
             let score: Double
         }
 
@@ -297,15 +302,26 @@ enum RecommendationEngine {
             if let existing = bestByID[cid], existing.score >= entryScore {
                 continue
             }
+            let titleNorm = CoverQueryPolicy.foldingChinese(CoverQueryPolicy.cleanedTitle(candidate.track.title))
             bestByID[cid] = ScoredEntry(
                 candidate: candidate,
                 canonicalID: cid,
                 artistKey: TasteProfileStore.normalizedKey(candidate.track.artist),
+                normalizedTitle: titleNorm.isEmpty ? candidate.track.title.lowercased() : titleNorm,
                 score: entryScore
             )
         }
 
-        var remaining = bestByID.values.sorted {
+        // 同名不同翻唱/马甲版本只保留最高分一首，防止推荐栏被同名歌曲刷屏。
+        var bestByTitle: [String: ScoredEntry] = [:]
+        for entry in bestByID.values {
+            if let existing = bestByTitle[entry.normalizedTitle], existing.score >= entry.score {
+                continue
+            }
+            bestByTitle[entry.normalizedTitle] = entry
+        }
+
+        var remaining = bestByTitle.values.sorted {
             if $0.score == $1.score {
                 return $0.canonicalID < $1.canonicalID
             }

@@ -164,6 +164,34 @@ final class RecommendationEngineTests: XCTestCase {
         XCTAssertEqual(queries.first, "陶喆")
     }
 
+    func testRankAndDiversifyEliminatesSameTitleDifferentArtistDuplicates() {
+        let now = Date(timeIntervalSince1970: 1_700_000_000)
+        let url = URL(string: "https://example.org/audio.mp3")!
+        let art = URL(string: "https://example.org/art.jpg")!
+        let snap = TasteSnapshot.neutral()
+
+        var candidates: [RecallCandidate] = (1...6).map { idx in
+            RecallCandidate(
+                track: CatalogTrack(
+                    id: "dup-\(idx)", title: idx == 2 ? "晴天 (翻唱版)" : "晴天", artist: "翻唱歌手\(idx)",
+                    audioURL: url, license: .unknown, provider: "网易云音乐", previewURL: url, artworkURL: art
+                ),
+                channel: .dailyFresh
+            )
+        }
+        candidates.append(RecallCandidate(
+            track: CatalogTrack(
+                id: "unique-1", title: "夜曲", artist: "原创歌手",
+                audioURL: url, license: .unknown, provider: "网易云音乐", previewURL: url, artworkURL: art
+            ),
+            channel: .exploration
+        ))
+
+        let ranked = RecommendationEngine.rankAndDiversify(candidates, taste: snap, limit: 10, now: now)
+        XCTAssertEqual(ranked.count, 2)
+        XCTAssertEqual(ranked.filter { $0.title.contains("晴天") }.count, 1)
+    }
+
     private func temporaryProfileURL() -> URL {
         FileManager.default.temporaryDirectory.appendingPathComponent("taste-test-\(UUID()).json")
     }

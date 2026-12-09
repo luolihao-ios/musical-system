@@ -194,12 +194,14 @@ final class ProEntitlementStore {
         }
         guard let product else {
             let region = await Storefront.current?.countryCode ?? "?"
+            let sk1Detail = await StoreKit1ProductProbe.probe(productID: Self.monthlySubscriptionProductID)
             let base = String(
                 format: NSLocalizedString("订阅商品暂未就绪（商店地区：%@），请确认 App Store 已登录美区账号或稍后重试", comment: ""),
                 region
             )
-            if let loadError = lastProductLoadError, !loadError.isEmpty {
-                statusMessage = "\(base)\n\(loadError)"
+            let detail = [lastProductLoadError, sk1Detail].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " | ")
+            if !detail.isEmpty {
+                statusMessage = "\(base)\n\(detail)"
             } else {
                 statusMessage = base
             }
@@ -252,5 +254,47 @@ final class ProEntitlementStore {
             statusMessage = error.localizedDescription
             return false
         }
+    }
+}
+
+@MainActor
+private final class StoreKit1ProductProbe: NSObject, SKProductsRequestDelegate {
+    private var continuation: CheckedContinuation<String?, Never>?
+    private var request: SKProductsRequest?
+    private var selfRetain: StoreKit1ProductProbe?
+
+    static func probe(productID: String) async -> String? {
+        await withCheckedContinuation { continuation in
+            let probe = StoreKit1ProductProbe()
+            probe.continuation = continuation
+            probe.selfRetain = probe
+            let req = SKProductsRequest(productIdentifiers: [productID])
+            req.delegate = probe
+            probe.request = req
+            req.start()
+        }
+    }
+
+    nonisolated func productsRequest(_ request: SKProductsRequest, didReceive response: SKProductsResponse) {
+        let count = response.products.count
+        let invalid = response.invalidProductIdentifiers.joined(separator: ",")
+        Task { @MainActor in
+            self.finish("SK1 products=\(count) invalid=[\(invalid)]")
+        }
+    }
+
+    nonisolated func request(_ request: SKRequest, didFailWithError error: Error) {
+        let desc = error.localizedDescription
+        Task { @MainActor in
+            self.finish("SK1 error=\(desc)")
+        }
+    }
+
+    private func finish(_ message: String?) {
+        continuation?.resume(returning: message)
+        continuation = nil
+        request?.delegate = nil
+        request = nil
+        selfRetain = nil
     }
 }

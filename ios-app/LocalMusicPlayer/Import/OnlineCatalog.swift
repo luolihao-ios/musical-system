@@ -165,11 +165,12 @@ actor OnlineCatalog: CatalogDownloading {
         let keyword = query.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !keyword.isEmpty else { return [] }
         let sources: [SearchSource] = isPro
-            ? [.audius, .netease, .archive, .qq, .kugou]
+            ? [.netease, .audius, .archive, .itunes, .qq, .kugou]
             : [.netease, .itunes, .archive, .qq, .kugou]
+        let neteaseLimit = isPro ? 50 : 20
         let completed = await withTaskGroup(of: (SearchSource, [CatalogTrack]?).self) { group in
             for source in sources {
-                group.addTask { (source, await self.searchSource(source, query: keyword)) }
+                group.addTask { (source, await self.searchSource(source, query: keyword, neteaseLimit: neteaseLimit)) }
             }
             var results: [SearchSource: [CatalogTrack]] = [:]
             for await (source, tracks) in group {
@@ -270,13 +271,13 @@ actor OnlineCatalog: CatalogDownloading {
         return nil
     }
 
-    private func searchSource(_ source: SearchSource, query: String) async -> [CatalogTrack]? {
+    private func searchSource(_ source: SearchSource, query: String, neteaseLimit: Int = 20) async -> [CatalogTrack]? {
         do {
             let tracks: [CatalogTrack]
             switch source {
             case .audius: tracks = try await OpenStreamingCatalog.shared.searchAudius(query: query)
             case .archive: tracks = try await searchInternetArchive(query: query)
-            case .netease: tracks = try await searchNetEase(query: query)
+            case .netease: tracks = try await searchNetEase(query: query, limit: neteaseLimit)
             case .qq: tracks = try await searchQQMusic(query: query)
             case .kugou: tracks = try await searchKugou(query: query)
             case .itunes: tracks = try await searchITunes(query: query)
@@ -292,6 +293,20 @@ actor OnlineCatalog: CatalogDownloading {
         }
     }
 
+    nonisolated static func deduplicateByTitle(_ tracks: [CatalogTrack]) -> [CatalogTrack] {
+        var seenTitles = Set<String>()
+        var result: [CatalogTrack] = []
+        result.reserveCapacity(tracks.count)
+        for track in tracks {
+            let cleaned = CoverQueryPolicy.foldingChinese(CoverQueryPolicy.cleanedTitle(track.title))
+            let key = cleaned.isEmpty ? track.title.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() : cleaned
+            if seenTitles.insert(key).inserted {
+                result.append(track)
+            }
+        }
+        return result
+    }
+
     nonisolated static func applySubscriptionTier(_ tracks: [CatalogTrack], isPro: Bool) -> [CatalogTrack] {
         let ordered = prioritizePlayable(tracks)
         let fullPlayable = ordered.filter { $0.previewURL != nil && !$0.isShortPreview }
@@ -299,8 +314,8 @@ actor OnlineCatalog: CatalogDownloading {
         let unplayable = ordered.filter { $0.previewURL == nil }
 
         if isPro {
-            // 订阅用户只接入可完整播放歌曲。
-            return fullPlayable + unplayable
+            // 订阅用户：解锁全部完整曲目并置顶展示，同时保留官方试听作为兜底，确保订阅版可播曲目严格多于免费版。
+            return fullPlayable + shortPlayable + unplayable
         }
 
         // 未订阅用户：80% 可播曲目为试听版，20% 可播曲目可听全曲。
@@ -499,11 +514,12 @@ actor OnlineCatalog: CatalogDownloading {
     }
 
     private func strictlyFullLength(_ tracks: [CatalogTrack]) -> [CatalogTrack] {
-        DiscoveryModel.playableTracks(tracks.filter { !$0.isShortPreview && $0.previewURL != nil })
+        DiscoveryModel.playableTracks(Self.deduplicateByTitle(tracks.filter { !$0.isShortPreview && $0.previewURL != nil }))
     }
 
     private func freeMixedTracks(_ tracks: [CatalogTrack]) -> [CatalogTrack] {
-        DiscoveryModel.playableTracks(Self.applySubscriptionTier(tracks, isPro: false))
+        let deduped = Self.deduplicateByTitle(tracks)
+        return DiscoveryModel.playableTracks(Self.applySubscriptionTier(deduped, isPro: false))
     }
 
     func tracks(forCategory category: DiscoveryCategory, isPro: Bool = ProEntitlementStore.cachedIsPro) async -> [CatalogTrack] {
@@ -714,7 +730,12 @@ actor OnlineCatalog: CatalogDownloading {
             await (neteaseMain, neteaseChill, itunesMain, itunesAlt, archiveAlbums)
 
         let combinedRecs = (itMainOpt ?? []) + (itAltOpt ?? []) + (neMainOpt ?? []) + (neChillOpt ?? [])
-        let recs = freeMixedTracks(combinedRecs)
+        let rankedFreeCandidates = RecommendationEngine.rankAndDiversify(
+            combinedRecs.map { RecallCandidate(track: $0, channel: .dailyFresh) },
+            taste: taste,
+            limit: 18
+        )
+        let recs = freeMixedTracks(rankedFreeCandidates.isEmpty ? combinedRecs : rankedFreeCandidates)
 
         let chartList = freeMixedTracks((itMainOpt ?? []) + (neMainOpt ?? []))
         let calmList = freeMixedTracks((itAltOpt ?? []) + (neChillOpt ?? []))
@@ -808,9 +829,9 @@ actor OnlineCatalog: CatalogDownloading {
         return data
     }
 
-    private func searchNetEase(query: String) async throws -> [CatalogTrack] {
+    private func searchNetEase(query: String, limit: Int = 25) async throws -> [CatalogTrack] {
         var c = URLComponents(string: "https://music.163.com/api/search/get/web")!
-        c.queryItems = [URLQueryItem(name: "s", value: query), URLQueryItem(name: "type", value: "1"), URLQueryItem(name: "limit", value: "20")]
+        c.queryItems = [URLQueryItem(name: "s", value: query), URLQueryItem(name: "type", value: "1"), URLQueryItem(name: "limit", value: String(limit))]
         let object = try JSONSerialization.jsonObject(with: try await requestData(c.url!)) as? [String: Any]
         let songs = (object?["result"] as? [String: Any])?["songs"] as? [[String: Any]] ?? []
         let parsed: [(id: Int, title: String, artist: String, fee: Int, picUrl: String?)] = songs.compactMap { song in
@@ -822,29 +843,31 @@ actor OnlineCatalog: CatalogDownloading {
             let picUrl = (song["album"] as? [String: Any])?["picUrl"] as? String
             return (id, title, artist, fee, picUrl)
         }
-        // 优先排免费可播曲目 (fee == 0 或 8)，VIP 曲目排后。
-        let ordered = parsed.filter { $0.fee == 0 || $0.fee == 8 } + parsed.filter { $0.fee != 0 && $0.fee != 8 }
-        let ids = ordered.prefix(20).map(\.id)
+        // 只把网易云公开免费全曲 (fee == 0 或 8) 标为可播；VIP 曲目 (fee == 1) 外链会 404，不伪装为可播。
+        let freeItems = parsed.filter { $0.fee == 0 || $0.fee == 8 }
+        let lockedItems = parsed.filter { $0.fee != 0 && $0.fee != 8 }
+        let ordered = Array(freeItems.prefix(25)) + Array(lockedItems.prefix(10))
+        let ids = ordered.map(\.id)
         let artworkMap = await fetchNetEaseArtworks(ids: ids)
-        return ordered.prefix(20).map { item in
-            let preview = URL(string: "https://music.163.com/song/media/outer/url?id=\(item.id).mp3")
+        return ordered.map { item in
+            let isFreeFullTrack = (item.fee == 0 || item.fee == 8)
+            let streamURL = isFreeFullTrack ? URL(string: "https://music.163.com/song/media/outer/url?id=\(item.id).mp3") : nil
             let rawArt = artworkMap[item.id] ?? item.picUrl
             let artwork = rawArt.flatMap { value -> URL? in
                 let httpsValue = value.hasPrefix("http://") ? "https://" + value.dropFirst(7) : value
                 let resized = httpsValue.contains("?") ? httpsValue : httpsValue + "?param=400y400"
                 return URL(string: resized)
             }
-            let isFreeFullTrack = (item.fee == 0 || item.fee == 8)
             return CatalogTrack(
                 id: "netease-\(item.id)",
                 title: item.title,
                 artist: item.artist,
-                audioURL: preview ?? URL(string: "https://example.invalid")!,
+                audioURL: streamURL ?? URL(string: "https://example.invalid")!,
                 license: .unknown,
                 provider: "网易云音乐",
-                previewURL: preview,
+                previewURL: streamURL,
                 artworkURL: artwork,
-                isShortPreviewOverride: !isFreeFullTrack
+                isShortPreviewOverride: false
             )
         }
     }
