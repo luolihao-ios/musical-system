@@ -104,4 +104,33 @@ final class MusicSourcesTests: XCTestCase {
         let fnDevice = LANDiscoveryService.makeDevice(name: "fnOS-NAS", type: "_webdav._tcp")
         XCTAssertEqual(fnDevice.suggestedKind, .fnos)
     }
+
+    func testAppleMusicPreviewCatalogTrackFallback() throws {
+        let previewURL = URL(string: "https://audio-ssl.itunes.apple.com/preview.m4a")!
+        let artURL = URL(string: "https://is1-ssl.mzstatic.com/art.jpg")!
+        let track = try XCTUnwrap(
+            AppleMusicSourceService.makePreviewCatalogTrack(
+                id: "12345",
+                title: "Sunny Day",
+                artistName: "Jay Chou",
+                artworkURL: artURL,
+                previewURL: previewURL
+            )
+        )
+        XCTAssertEqual(track.id, "apple-music-12345")
+        XCTAssertEqual(track.provider, "Apple Music")
+        XCTAssertEqual(track.audioURL, previewURL)
+        XCTAssertEqual(track.artworkURL, artURL)
+        XCTAssertTrue(track.isShortPreview)
+
+        XCTAssertNil(
+            AppleMusicSourceService.makePreviewCatalogTrack(
+                id: "12345",
+                title: "No Preview",
+                artistName: "Artist",
+                artworkURL: nil,
+                previewURL: nil
+            )
+        )
+    }
 }

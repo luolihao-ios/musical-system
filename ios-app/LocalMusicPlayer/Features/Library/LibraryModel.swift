@@ -219,6 +219,10 @@ final class LibraryModel {
         }
     }
 
+    func pausePlayback() {
+        try? playback.pause()
+    }
+
     func toggleCatalogPreview(_ track: CatalogTrack, in catalogQueue: [CatalogTrack] = []) async throws {
         guard let snapshot = track.previewSnapshot() else { return }
         if playback.state.currentTrack?.id == snapshot.id {

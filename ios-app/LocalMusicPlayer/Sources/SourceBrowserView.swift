@@ -109,25 +109,80 @@ struct SourceBrowserView: View {
         if appleMusic.results.isEmpty {
             ContentUnavailableView("输入关键词搜索 Apple Music 曲库", systemImage: "music.note")
         } else {
+            let previewTracks = appleMusic.results.compactMap(\.previewCatalogTrack)
+            if appleMusic.hasCheckedSubscription && !appleMusic.hasActiveSubscription {
+                HStack(spacing: 8) {
+                    Image(systemName: "info.circle.fill")
+                        .foregroundStyle(PlayerTheme.accent)
+                    Text("当前 Apple ID 未开通 Apple Music 会员，暂仅支持 30 秒试听；开通会员后可完整播放")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                .padding(.vertical, 4)
+            }
             ForEach(appleMusic.results) { item in
+                let previewTrack = item.previewCatalogTrack
+                let isCurrent = previewTrack.map { library.currentTrackID == $0.previewID } ?? false
                 Button {
-                    Task { await appleMusic.play(item: item) }
+                    Task { await playAppleMusicItem(item, previewQueue: previewTracks, isCurrent: isCurrent) }
                 } label: {
                     HStack(spacing: 12) {
                         CachedRemoteImage(url: item.artworkURL, cornerRadius: 8, maxPixelSize: 160)
                             .frame(width: 46, height: 46)
                         VStack(alignment: .leading, spacing: 2) {
-                            Text(item.title).lineLimit(1)
-                            Text(item.artistName).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                            Text(item.title)
+                                .foregroundStyle(isCurrent ? PlayerTheme.accent : .primary)
+                                .lineLimit(1)
+                            Text(item.artistName)
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                                .lineLimit(1)
                         }
                         Spacer()
-                        Image(systemName: "play.circle")
-                            .font(.title3)
-                            .foregroundStyle(PlayerTheme.accent)
+                        if !appleMusic.hasActiveSubscription && item.previewURL != nil {
+                            Text("试听")
+                                .font(.caption2.weight(.semibold))
+                                .foregroundStyle(PlayerTheme.accent)
+                                .padding(.horizontal, 7)
+                                .padding(.vertical, 3)
+                                .background(PlayerTheme.accent.opacity(0.12), in: Capsule())
+                        }
+                        if let previewTrack, library.catalogPreviewLoadingID == previewTrack.id {
+                            ProgressView().controlSize(.small)
+                        } else {
+                            Image(systemName: (isCurrent && library.isCurrentTrackPlaying) ? "pause.circle.fill" : "play.circle")
+                                .font(.title3)
+                                .foregroundStyle((isCurrent || item.previewURL != nil || appleMusic.hasActiveSubscription) ? PlayerTheme.accent : .secondary)
+                        }
                     }
+                    .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
             }
+        }
+    }
+
+    private func playAppleMusicItem(
+        _ item: AppleMusicCatalogItem,
+        previewQueue: [CatalogTrack],
+        isCurrent: Bool
+    ) async {
+        if appleMusic.hasActiveSubscription {
+            library.pausePlayback()
+            if await appleMusic.playFull(item: item) {
+                return
+            }
+        }
+        if let previewTrack = item.previewCatalogTrack {
+            if !isCurrent {
+                NotificationCenter.default.post(name: .openNowPlayingPanel, object: nil)
+            }
+            try? await library.toggleCatalogPreview(previewTrack, in: previewQueue)
+        } else {
+            ToastCenter.shared.show(
+                String(localized: "该曲目暂无试听片段，开通 Apple Music 会员后可完整播放"),
+                systemImage: "music.note"
+            )
         }
     }
 

@@ -464,3 +464,5 @@
 "已切回免费版预览模式" = "Retour à l’aperçu gratuit";
 "部分版权曲目仅提供官方试听，可在底部「源」挂载个人 NAS / 网盘或 Apple Music 畅听全曲" = "Certains titres sous licence n’offrent qu’un aperçu. Connectez votre NAS, cloud ou Apple Music dans Sources.";
 "正在向 App Store 查询订阅商品…" = "Vérification de l’abonnement sur l’App Store…";
+"当前 Apple ID 未开通 Apple Music 会员，暂仅支持 30 秒试听；开通会员后可完整播放" = "Aucun abonnement Apple Music actif : extraits de 30 s uniquement. Abonnez-vous pour écouter en entier.";
+"该曲目暂无试听片段，开通 Apple Music 会员后可完整播放" = "Aucun extrait disponible pour ce titre. Un abonnement Apple Music est requis pour la lecture complète.";
