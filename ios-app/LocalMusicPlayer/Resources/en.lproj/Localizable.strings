@@ -458,3 +458,7 @@
 "每日精选" = "Daily Mix";
 "试听合集" = "Preview Mix";
 "订阅商品暂未就绪（商店地区：%@），请确认 App Store 已登录美区账号或稍后重试" = "Subscription unavailable yet (Storefront: %@). Confirm US App Store sign-in and retry.";
+"TestFlight 测试：立即预览 Pro 订阅版" = "TestFlight Preview: Enable Pro Mode";
+"TestFlight 测试：切回免费版" = "TestFlight Preview: Switch Back to Free";
+"已切换至 TestFlight Pro 预览模式" = "Switched to TestFlight Pro preview";
+"已切回免费版预览模式" = "Switched back to Free preview";

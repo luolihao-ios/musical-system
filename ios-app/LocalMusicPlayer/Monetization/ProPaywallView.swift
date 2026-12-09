@@ -149,6 +149,30 @@ struct ProPaywallView: View {
             .disabled(store.isPurchasing)
             .accessibilityIdentifier("pro.restore")
 
+            if store.isTestFlightPreviewAvailable {
+                Button {
+                    let target = !store.isPro
+                    store.setTestFlightPreviewPro(target)
+                    ToastCenter.shared.show(
+                        target ? String(localized: "已切换至 TestFlight Pro 预览模式") : String(localized: "已切回免费版预览模式"),
+                        systemImage: target ? "crown.fill" : "arrow.uturn.backward.circle"
+                    )
+                    dismiss()
+                } label: {
+                    Label(
+                        store.isPro ? String(localized: "TestFlight 测试：切回免费版") : String(localized: "TestFlight 测试：立即预览 Pro 订阅版"),
+                        systemImage: store.isPro ? "arrow.uturn.backward.circle" : "sparkles"
+                    )
+                    .font(.footnote.weight(.semibold))
+                    .foregroundStyle(.secondary)
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 8)
+                    .background(.regularMaterial, in: Capsule())
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("pro.testflight.preview")
+            }
+
             if let message = store.statusMessage, !message.isEmpty {
                 Text(message)
                     .font(.footnote)

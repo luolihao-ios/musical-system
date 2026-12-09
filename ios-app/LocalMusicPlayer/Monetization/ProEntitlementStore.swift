@@ -56,20 +56,34 @@ final class ProEntitlementStore {
     static let shared = ProEntitlementStore()
     static let monthlySubscriptionProductID = "com.luolihao.musicalsystem.pro.monthly"
     static let freeCustomPlaylistLimit = 3
+    /// Flip to `false` before formal App Store Review submission.
+    static let enablesTestFlightPreviewToggle = true
     nonisolated static let proCacheKey = "monetization.pro.subscription.active"
+    nonisolated static let previewProKey = "monetization.pro.testflight.preview"
+
+    nonisolated static var isSandboxEnvironment: Bool {
+        Bundle.main.appStoreReceiptURL?.lastPathComponent == "sandboxReceipt"
+    }
 
     nonisolated static var cachedIsPro: Bool {
         UserDefaults.standard.bool(forKey: proCacheKey)
     }
 
     private(set) var isPro: Bool
+    private(set) var isPreviewProEnabled: Bool
     private(set) var product: Product?
     private(set) var isLoadingProduct = false
     private(set) var isPurchasing = false
     private(set) var statusMessage: String?
+    private(set) var lastProductLoadError: String?
+
+    var isTestFlightPreviewAvailable: Bool {
+        Self.enablesTestFlightPreviewToggle && Self.isSandboxEnvironment && !hasFixedOverride
+    }
 
     private let defaults: UserDefaults
     private let hasFixedOverride: Bool
+    private var hasStoreKitEntitlement = false
     private var isStarted = false
     @ObservationIgnored private var updatesTask: Task<Void, Never>?
 
@@ -77,10 +91,14 @@ final class ProEntitlementStore {
         self.defaults = defaults
         if let isProOverride {
             self.hasFixedOverride = true
+            self.isPreviewProEnabled = false
             self.isPro = isProOverride
         } else {
             self.hasFixedOverride = false
-            self.isPro = defaults.bool(forKey: Self.proCacheKey)
+            let preview = defaults.bool(forKey: Self.previewProKey)
+            self.isPreviewProEnabled = preview
+            let cached = defaults.bool(forKey: Self.proCacheKey)
+            self.isPro = cached || (Self.enablesTestFlightPreviewToggle && Self.isSandboxEnvironment && preview)
         }
     }
 
@@ -131,14 +149,23 @@ final class ProEntitlementStore {
         }
     }
 
+    func setTestFlightPreviewPro(_ enabled: Bool) {
+        guard isTestFlightPreviewAvailable else { return }
+        isPreviewProEnabled = enabled
+        defaults.set(enabled, forKey: Self.previewProKey)
+        applyEntitlement(hasStoreKitEntitlement || enabled)
+    }
+
     func loadProduct() async {
         guard !isLoadingProduct else { return }
         isLoadingProduct = true
+        lastProductLoadError = nil
         defer { isLoadingProduct = false }
         do {
             let products = try await Product.products(for: [Self.monthlySubscriptionProductID])
             product = products.first
         } catch {
+            lastProductLoadError = error.localizedDescription
             statusMessage = error.localizedDescription
         }
     }
@@ -154,7 +181,8 @@ final class ProEntitlementStore {
                 break
             }
         }
-        applyEntitlement(unlocked)
+        hasStoreKitEntitlement = unlocked
+        applyEntitlement(unlocked || (isTestFlightPreviewAvailable && isPreviewProEnabled))
     }
 
     @discardableResult
@@ -166,10 +194,15 @@ final class ProEntitlementStore {
         }
         guard let product else {
             let region = await Storefront.current?.countryCode ?? "?"
-            statusMessage = String(
+            let base = String(
                 format: NSLocalizedString("订阅商品暂未就绪（商店地区：%@），请确认 App Store 已登录美区账号或稍后重试", comment: ""),
                 region
             )
+            if let loadError = lastProductLoadError, !loadError.isEmpty {
+                statusMessage = "\(base)\n\(loadError)"
+            } else {
+                statusMessage = base
+            }
             return false
         }
         isPurchasing = true

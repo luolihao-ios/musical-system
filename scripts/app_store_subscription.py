@@ -365,6 +365,69 @@ def inspect_bundle_capabilities(api) -> dict:
         return {"error": str(exc)}
 
 
+def ensure_draft_version(api, version_string: str = "0.2.4", apply: bool = True) -> dict:
+    versions = api.list_all(f"apps/{APP_ID}/appStoreVersions?filter[platform]=IOS&limit=50")
+    for ver in versions:
+        attrs = ver.get("attributes", {})
+        if attrs.get("versionString") == version_string:
+            return {
+                "action": "existing",
+                "id": ver["id"],
+                "versionString": version_string,
+                "state": attrs.get("appStoreState"),
+            }
+    if not apply:
+        return {"action": "missing", "versionString": version_string}
+    created = api.call(
+        "appStoreVersions",
+        "POST",
+        {
+            "data": {
+                "type": "appStoreVersions",
+                "attributes": {
+                    "platform": "IOS",
+                    "versionString": version_string,
+                },
+                "relationships": {
+                    "app": {"data": {"type": "apps", "id": APP_ID}},
+                },
+            }
+        },
+    )["data"]
+    return {
+        "action": "created",
+        "id": created["id"],
+        "versionString": version_string,
+        "state": created.get("attributes", {}).get("appStoreState"),
+    }
+
+
+def cleanup_standalone_subscription_draft(api, apply: bool = True) -> dict:
+    try:
+        resp = api.call(
+            f"apps/{APP_ID}/reviewSubmissions?filter[platform]=IOS&filter[state]=READY_FOR_REVIEW,UNRESOLVED_ISSUES&include=items"
+        )
+    except RuntimeError as exc:
+        return {"error": str(exc)}
+    submissions = resp.get("data", [])
+    included = resp.get("included", [])
+    removed = []
+    for item in included:
+        if item.get("type") != "reviewSubmissionItems":
+            continue
+        rels = item.get("relationships", {})
+        has_version = bool((rels.get("appStoreVersion") or {}).get("data"))
+        has_sub_group = bool((rels.get("subscriptionGroup") or {}).get("data"))
+        if has_sub_group and not has_version:
+            if apply:
+                try:
+                    api.call(f"reviewSubmissionItems/{item['id']}", "DELETE")
+                    removed.append(item["id"])
+                except RuntimeError as exc:
+                    return {"submissionCount": len(submissions), "removed": removed, "error": str(exc)}
+    return {"submissionCount": len(submissions), "removed": removed}
+
+
 def sync_subscription(api, apply: bool = True, screenshot_path: Path = DEFAULT_REVIEW_SCREENSHOT) -> dict:
     validate_localization_limits()
     app = api.call(f"apps/{APP_ID}")["data"]
@@ -392,6 +455,7 @@ def sync_subscription(api, apply: bool = True, screenshot_path: Path = DEFAULT_R
         report["prices"] = inspect_subscription_prices(api, sub_id)
         report["appAvailability"] = inspect_app_availability(api)
         report["bundleCapabilities"] = inspect_bundle_capabilities(api)
+        report["draftVersion"] = ensure_draft_version(api, apply=False)
         return report
 
     report["groupLocalizations"] = upsert_group_localizations(api, group_id)
@@ -402,6 +466,8 @@ def sync_subscription(api, apply: bool = True, screenshot_path: Path = DEFAULT_R
     report["prices"] = inspect_subscription_prices(api, sub_id)
     report["appAvailability"] = inspect_app_availability(api)
     report["bundleCapabilities"] = inspect_bundle_capabilities(api)
+    report["draftVersion"] = ensure_draft_version(api, apply=True)
+    report["standaloneDraftCleanup"] = cleanup_standalone_subscription_draft(api, apply=True)
 
     refreshed = api.call(f"subscriptions/{sub_id}")["data"]["attributes"]
     report["finalState"] = refreshed.get("state")

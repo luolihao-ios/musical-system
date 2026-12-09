@@ -458,3 +458,7 @@
 "每日精选" = "Sélection du jour";
 "试听合集" = "Extraits du jour";
 "订阅商品暂未就绪（商店地区：%@），请确认 App Store 已登录美区账号或稍后重试" = "Abonnement indisponible (boutique : %@). Vérifiez votre compte App Store américain.";
+"TestFlight 测试：立即预览 Pro 订阅版" = "TestFlight : activer l’aperçu Pro";
+"TestFlight 测试：切回免费版" = "TestFlight : revenir au mode gratuit";
+"已切换至 TestFlight Pro 预览模式" = "Aperçu TestFlight Pro activé";
+"已切回免费版预览模式" = "Retour à l’aperçu gratuit";

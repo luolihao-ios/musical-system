@@ -25,6 +25,7 @@ class FakeSubscriptionAPI:
         }
         self.screenshot = None
         self.availability = None
+        self.versions = [{"id": "ver-023", "attributes": {"versionString": "0.2.3", "appStoreState": "READY_FOR_SALE"}}]
 
     def list_all(self, path):
         if path.startswith("apps/6806107359/subscriptionGroups"):
@@ -46,6 +47,8 @@ class FakeSubscriptionAPI:
                 {"id": "ta-1", "attributes": {"available": True}, "relationships": {"territory": {"data": {"id": "USA"}}}},
                 {"id": "ta-2", "attributes": {"available": True}, "relationships": {"territory": {"data": {"id": "CHN"}}}},
             ]
+        if path.startswith("apps/6806107359/appStoreVersions"):
+            return list(self.versions)
         raise AssertionError(f"Unexpected list_all: {path}")
 
     def call(self, path, method="GET", payload=None):
@@ -70,6 +73,18 @@ class FakeSubscriptionAPI:
                 "data": [{"id": "bid-1"}],
                 "included": [{"id": "cap-1", "attributes": {"capabilityType": "IN_APP_PURCHASE"}}],
             }
+        if method == "GET" and path.startswith("apps/6806107359/reviewSubmissions"):
+            return {"data": [], "included": []}
+        if method == "POST" and path == "appStoreVersions":
+            ver = {
+                "id": "ver-024",
+                "attributes": {
+                    "versionString": payload["data"]["attributes"]["versionString"],
+                    "appStoreState": "PREPARE_FOR_SUBMISSION",
+                },
+            }
+            self.versions.append(ver)
+            return {"data": ver}
         if method == "POST" and path == "subscriptionGroupLocalizations":
             loc = {"id": f"gloc-{len(self.group_locs) + 1}", "attributes": dict(payload["data"]["attributes"])}
             self.group_locs.append(loc)
@@ -115,9 +130,12 @@ class AppStoreSubscriptionTests(unittest.TestCase):
             self.assertEqual(first["prices"]["count"], 1)
             self.assertEqual(first["appAvailability"]["usaChn"]["USA"], True)
             self.assertTrue(first["bundleCapabilities"]["hasInAppPurchase"])
+            self.assertEqual(first["draftVersion"]["action"], "created")
+            self.assertEqual(first["draftVersion"]["versionString"], "0.2.4")
             self.assertFalse(first["submittedForReview"])
 
             second = submod.sync_subscription(api, apply=True, screenshot_path=shot)
+            self.assertEqual(second["draftVersion"]["action"], "existing")
             self.assertTrue(all(item["action"] == "unchanged" for item in second["groupLocalizations"]))
             self.assertTrue(all(item["action"] == "unchanged" for item in second["subscriptionLocalizations"]))
             self.assertEqual(second["reviewScreenshot"]["action"], "existing")
