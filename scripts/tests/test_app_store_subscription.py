@@ -1,0 +1,91 @@
+from pathlib import Path
+import sys
+import tempfile
+import unittest
+
+SCRIPTS_DIR = Path(__file__).resolve().parents[1]
+if str(SCRIPTS_DIR) not in sys.path:
+    sys.path.insert(0, str(SCRIPTS_DIR))
+
+import app_store_subscription as submod
+
+
+class FakeSubscriptionAPI:
+    def __init__(self):
+        self.calls = []
+        self.group_locs = []
+        self.sub_locs = []
+        self.sub_attrs = {
+            "name": "AiYue Pro Monthly",
+            "productId": "com.luolihao.musicalsystem.pro.monthly",
+            "state": "MISSING_METADATA",
+            "subscriptionPeriod": "ONE_MONTH",
+            "reviewNote": None,
+        }
+        self.screenshot = None
+
+    def list_all(self, path):
+        if path.startswith("apps/6806107359/subscriptionGroups"):
+            return [{"id": "grp-1", "attributes": {"referenceName": "AiYue Pro"}}]
+        if path.startswith("subscriptionGroups/grp-1/subscriptions"):
+            return [{"id": "sub-1", "attributes": dict(self.sub_attrs)}]
+        if path.startswith("subscriptionGroups/grp-1/subscriptionGroupLocalizations"):
+            return list(self.group_locs)
+        if path.startswith("subscriptions/sub-1/subscriptionLocalizations"):
+            return list(self.sub_locs)
+        raise AssertionError(f"Unexpected list_all: {path}")
+
+    def call(self, path, method="GET", payload=None):
+        self.calls.append((method, path, payload))
+        if method == "GET" and path == "apps/6806107359":
+            return {"data": {"id": "6806107359", "attributes": {"bundleId": "com.luolihao.musicalsystem"}}}
+        if method == "GET" and path == "subscriptions/sub-1":
+            return {"data": {"id": "sub-1", "attributes": dict(self.sub_attrs)}}
+        if method == "GET" and path == "subscriptions/sub-1/appStoreReviewScreenshot":
+            return {"data": self.screenshot}
+        if method == "POST" and path == "subscriptionGroupLocalizations":
+            loc = {"id": f"gloc-{len(self.group_locs) + 1}", "attributes": dict(payload["data"]["attributes"])}
+            self.group_locs.append(loc)
+            return {"data": loc}
+        if method == "POST" and path == "subscriptionLocalizations":
+            loc = {"id": f"sloc-{len(self.sub_locs) + 1}", "attributes": dict(payload["data"]["attributes"])}
+            self.sub_locs.append(loc)
+            return {"data": loc}
+        if method == "PATCH" and path == "subscriptions/sub-1":
+            self.sub_attrs.update(payload["data"]["attributes"])
+            self.sub_attrs["state"] = "READY_TO_SUBMIT"
+            return {"data": {"id": "sub-1", "attributes": dict(self.sub_attrs)}}
+        if method == "POST" and path == "subscriptionAppStoreReviewScreenshots":
+            return {"data": {"id": "shot-1", "attributes": {"uploadOperations": []}}}
+        if method == "PATCH" and path == "subscriptionAppStoreReviewScreenshots/shot-1":
+            self.screenshot = {"id": "shot-1", "attributes": {"fileName": "shot.png"}}
+            return {"data": self.screenshot}
+        raise AssertionError(f"Unexpected call: {method} {path}")
+
+
+class AppStoreSubscriptionTests(unittest.TestCase):
+    def test_localization_strings_respect_apple_character_limits(self):
+        submod.validate_localization_limits()
+        self.assertEqual(set(submod.GROUP_LOCALIZATIONS), {"zh-Hans", "zh-Hant", "en-US", "fr-FR"})
+        self.assertEqual(set(submod.SUBSCRIPTION_LOCALIZATIONS), {"zh-Hans", "zh-Hant", "en-US", "fr-FR"})
+
+    def test_sync_subscription_is_idempotent_and_fills_all_required_fields(self):
+        api = FakeSubscriptionAPI()
+        with tempfile.TemporaryDirectory() as tmp:
+            shot = Path(tmp) / "shot.png"
+            shot.write_bytes(b"\x89PNG\r\n\x1a\nfake")
+            first = submod.sync_subscription(api, apply=True, screenshot_path=shot)
+            self.assertEqual(first["finalState"], "READY_TO_SUBMIT")
+            self.assertEqual(len(first["groupLocalizations"]), 4)
+            self.assertEqual(len(first["subscriptionLocalizations"]), 4)
+            self.assertEqual(first["reviewScreenshot"]["action"], "uploaded")
+            self.assertFalse(first["submittedForReview"])
+
+            second = submod.sync_subscription(api, apply=True, screenshot_path=shot)
+            self.assertTrue(all(item["action"] == "unchanged" for item in second["groupLocalizations"]))
+            self.assertTrue(all(item["action"] == "unchanged" for item in second["subscriptionLocalizations"]))
+            self.assertEqual(second["reviewScreenshot"]["action"], "existing")
+
+
+if __name__ == "__main__":
+    unittest.main()
