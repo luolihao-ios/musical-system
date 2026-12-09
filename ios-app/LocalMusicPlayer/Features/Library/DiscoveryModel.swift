@@ -113,16 +113,18 @@ final class DiscoveryModel {
     private let loader: Loader
     private let feedLoader: (@Sendable (DiscoveryMarket) async -> DiscoveryFeed)?
     private let isFixture: Bool
-    private var feedCacheKey: String {
+    private static func makeFeedCacheKey(market: DiscoveryMarket) -> String {
         let tier = ProEntitlementStore.cachedIsPro ? "pro" : "free"
         let localeTag = market.prefersChineseBaseline ? "zh-\(market.region)" : market.region
         return "discovery.feed.v5.\(tier).\(localeTag)"
     }
-    private var cacheKey: String {
+    private static func makeRecsCacheKey(market: DiscoveryMarket) -> String {
         let tier = ProEntitlementStore.cachedIsPro ? "pro" : "free"
         let localeTag = market.prefersChineseBaseline ? "zh-\(market.region)" : market.region
         return "discovery.recommendations.v3.\(tier).\(localeTag)"
     }
+    private var feedCacheKey: String { Self.makeFeedCacheKey(market: market) }
+    private var cacheKey: String { Self.makeRecsCacheKey(market: market) }
 
     init(
         market: DiscoveryMarket = .init(locale: .current),
@@ -136,15 +138,14 @@ final class DiscoveryModel {
         self.loader = loader
         self.feedLoader = feedLoader
         isFixture = fixtureTracks != nil
-        let tier = ProEntitlementStore.cachedIsPro ? "pro" : "free"
         if let fixtureTracks {
             tracks = fixtureTracks
         } else if feedLoader != nil,
-                  let data = defaults.data(forKey: "discovery.feed.v4.\(tier).\(market.region)"),
+                  let data = defaults.data(forKey: Self.makeFeedCacheKey(market: market)),
                   let cached = try? JSONDecoder().decode(DiscoveryFeed.self, from: data).filtered() {
             tracks = cached.recommendations
             shelves = cached.shelves
-        } else if let data = defaults.data(forKey: "discovery.recommendations.v2.\(tier).\(market.region)"),
+        } else if let data = defaults.data(forKey: Self.makeRecsCacheKey(market: market)),
                   let cached = try? JSONDecoder().decode([CatalogTrack].self, from: data) {
             tracks = Self.playableTracks(cached)
         } else {
