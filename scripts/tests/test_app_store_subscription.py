@@ -68,9 +68,28 @@ class FakeSubscriptionAPI:
                 {"id": "ta-1", "attributes": {"available": True}, "relationships": {"territory": {"data": {"id": "USA"}}}},
                 {"id": "ta-2", "attributes": {"available": True}, "relationships": {"territory": {"data": {"id": "CHN"}}}},
             ]}
+        if method == "GET" and path.startswith("subscriptions/sub-1/prices"):
+            return {
+                "data": [
+                    {
+                        "id": "p-usa",
+                        "attributes": {"startDate": None, "preserved": False},
+                        "relationships": {"subscriptionPricePoint": {"data": {"id": "pp-usa"}}},
+                    }
+                ],
+                "included": [
+                    {
+                        "id": "pp-usa",
+                        "type": "subscriptionPricePoints",
+                        "attributes": {"customerPrice": "9.9", "proceeds": "6.93"},
+                    }
+                ],
+            }
+        if method == "GET" and path.startswith("bundleIds/bid-1/profiles"):
+            return {"data": [{"id": "prof-1", "attributes": {"name": "AiYue App Store", "profileType": "IOS_APP_STORE", "profileState": "ACTIVE"}}]}
         if method == "GET" and path.startswith("bundleIds"):
             return {
-                "data": [{"id": "bid-1"}],
+                "data": [{"id": "bid-1", "attributes": {"identifier": "com.luolihao.musicalsystem"}, "relationships": {"bundleIdCapabilities": {"data": [{"id": "cap-1"}]}}}],
                 "included": [{"id": "cap-1", "attributes": {"capabilityType": "IN_APP_PURCHASE"}}],
             }
         if method == "GET" and path.startswith("apps/6806107359/reviewSubmissions"):

@@ -301,7 +301,35 @@ def inspect_subscription_prices(api, sub_id: str) -> dict:
             for p in prices
             if p.get("attributes", {}).get("startDate") is not None
         })
-        return {"count": len(prices), "startDates": start_dates[:5]}
+        usa_detail = None
+        try:
+            usa_resp = api.call(
+                f"subscriptions/{sub_id}/prices?filter[territory]=USA&include=subscriptionPricePoint,territory"
+            )
+            usa_items = usa_resp.get("data", [])
+            included_points = {
+                item["id"]: item.get("attributes", {})
+                for item in usa_resp.get("included", [])
+                if item.get("type") == "subscriptionPricePoints"
+            }
+            if usa_items:
+                p0 = usa_items[0]
+                pp_id = (
+                    p0.get("relationships", {})
+                    .get("subscriptionPricePoint", {})
+                    .get("data", {})
+                    .get("id")
+                )
+                usa_detail = {
+                    "count": len(usa_items),
+                    "startDate": p0.get("attributes", {}).get("startDate"),
+                    "preserved": p0.get("attributes", {}).get("preserved"),
+                    "customerPrice": included_points.get(pp_id, {}).get("customerPrice"),
+                    "proceeds": included_points.get(pp_id, {}).get("proceeds"),
+                }
+        except RuntimeError as exc:
+            usa_detail = {"error": str(exc)}
+        return {"count": len(prices), "startDates": start_dates[:5], "usa": usa_detail}
     except RuntimeError as exc:
         return {"error": str(exc)}
 
@@ -350,16 +378,50 @@ def inspect_app_availability(api) -> dict:
 def inspect_bundle_capabilities(api) -> dict:
     try:
         resp = api.call(f"bundleIds?filter[identifier]={BUNDLE_ID}&include=bundleIdCapabilities")
-        included = resp.get("included", [])
-        caps = sorted({
-            item.get("attributes", {}).get("capabilityType")
-            for item in included
-            if item.get("attributes", {}).get("capabilityType")
-        })
+        included = {item["id"]: item for item in resp.get("included", [])}
+        bundles = []
+        exact_caps = []
+        exact_id = None
+        for b in resp.get("data", []):
+            ident = b.get("attributes", {}).get("identifier")
+            cap_refs = (b.get("relationships", {}).get("bundleIdCapabilities") or {}).get("data") or []
+            b_caps = sorted({
+                included.get(ref["id"], {}).get("attributes", {}).get("capabilityType")
+                for ref in cap_refs
+                if included.get(ref["id"], {}).get("attributes", {}).get("capabilityType")
+            })
+            if not b_caps and len(resp.get("data", [])) == 1:
+                b_caps = sorted({
+                    item.get("attributes", {}).get("capabilityType")
+                    for item in included.values()
+                    if item.get("attributes", {}).get("capabilityType")
+                })
+            bundles.append({"id": b["id"], "identifier": ident, "capabilities": b_caps})
+            if ident == BUNDLE_ID or (ident is None and len(resp.get("data", [])) == 1):
+                exact_caps = b_caps
+                exact_id = b["id"]
+        profiles = []
+        if exact_id:
+            try:
+                p_resp = api.call(f"bundleIds/{exact_id}/profiles?limit=20")
+                for p in p_resp.get("data", []):
+                    attrs = p.get("attributes", {})
+                    profiles.append({
+                        "id": p["id"],
+                        "name": attrs.get("name"),
+                        "type": attrs.get("profileType"),
+                        "state": attrs.get("profileState"),
+                        "createdDate": attrs.get("createdDate"),
+                        "expirationDate": attrs.get("expirationDate"),
+                    })
+            except RuntimeError as exc:
+                profiles = [{"error": str(exc)}]
         return {
             "bundleRecordCount": len(resp.get("data", [])),
-            "capabilities": caps,
-            "hasInAppPurchase": "IN_APP_PURCHASE" in caps,
+            "bundles": bundles,
+            "capabilities": exact_caps,
+            "hasInAppPurchase": "IN_APP_PURCHASE" in exact_caps,
+            "profiles": profiles,
         }
     except RuntimeError as exc:
         return {"error": str(exc)}
@@ -405,17 +467,32 @@ def ensure_draft_version(api, version_string: str = "0.2.4", apply: bool = True)
 def cleanup_standalone_subscription_draft(api, apply: bool = True) -> dict:
     try:
         resp = api.call(
-            f"apps/{APP_ID}/reviewSubmissions?filter[platform]=IOS&filter[state]=READY_FOR_REVIEW,UNRESOLVED_ISSUES&include=items"
+            f"apps/{APP_ID}/reviewSubmissions?filter[platform]=IOS&limit=20&include=items"
         )
     except RuntimeError as exc:
         return {"error": str(exc)}
     submissions = resp.get("data", [])
     included = resp.get("included", [])
+    summary = [
+        {
+            "id": s["id"],
+            "state": s.get("attributes", {}).get("state"),
+            "submittedDate": s.get("attributes", {}).get("submittedDate"),
+        }
+        for s in submissions
+    ]
+    items_summary = []
     removed = []
     for item in included:
         if item.get("type") != "reviewSubmissionItems":
             continue
         rels = item.get("relationships", {})
+        non_empty_rels = [k for k, v in rels.items() if (v or {}).get("data")]
+        items_summary.append({
+            "id": item["id"],
+            "state": item.get("attributes", {}).get("state"),
+            "rels": non_empty_rels,
+        })
         has_version = bool((rels.get("appStoreVersion") or {}).get("data"))
         has_sub_group = bool((rels.get("subscriptionGroup") or {}).get("data"))
         if has_sub_group and not has_version:
@@ -424,8 +501,19 @@ def cleanup_standalone_subscription_draft(api, apply: bool = True) -> dict:
                     api.call(f"reviewSubmissionItems/{item['id']}", "DELETE")
                     removed.append(item["id"])
                 except RuntimeError as exc:
-                    return {"submissionCount": len(submissions), "removed": removed, "error": str(exc)}
-    return {"submissionCount": len(submissions), "removed": removed}
+                    return {
+                        "submissionCount": len(submissions),
+                        "submissions": summary,
+                        "items": items_summary,
+                        "removed": removed,
+                        "error": str(exc),
+                    }
+    return {
+        "submissionCount": len(submissions),
+        "submissions": summary,
+        "items": items_summary,
+        "removed": removed,
+    }
 
 
 def sync_subscription(api, apply: bool = True, screenshot_path: Path = DEFAULT_REVIEW_SCREENSHOT) -> dict:

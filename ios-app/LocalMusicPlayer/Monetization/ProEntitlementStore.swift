@@ -85,6 +85,7 @@ final class ProEntitlementStore {
     private let hasFixedOverride: Bool
     private var hasStoreKitEntitlement = false
     private var isStarted = false
+    private var productLoadTask: Task<Product?, Never>?
     @ObservationIgnored private var updatesTask: Task<Void, Never>?
 
     init(defaults: UserDefaults = .standard, isProOverride: Bool? = nil) {
@@ -157,17 +158,29 @@ final class ProEntitlementStore {
     }
 
     func loadProduct() async {
-        guard !isLoadingProduct else { return }
+        if let existingTask = productLoadTask {
+            _ = await existingTask.value
+            return
+        }
         isLoadingProduct = true
         lastProductLoadError = nil
-        defer { isLoadingProduct = false }
-        do {
-            let products = try await Product.products(for: [Self.monthlySubscriptionProductID])
-            product = products.first
-        } catch {
-            lastProductLoadError = error.localizedDescription
-            statusMessage = error.localizedDescription
+        let task = Task<Product?, Never> { [weak self] in
+            do {
+                let products = try await Product.products(for: [Self.monthlySubscriptionProductID])
+                let found = products.first
+                self?.product = found
+                return found
+            } catch {
+                let nsErr = error as NSError
+                let formatted = "SK2 err=\(nsErr.domain)(\(nsErr.code)): \(error.localizedDescription)"
+                self?.lastProductLoadError = formatted
+                return nil
+            }
         }
+        productLoadTask = task
+        _ = await task.value
+        productLoadTask = nil
+        isLoadingProduct = false
     }
 
     func refreshEntitlements() async {
@@ -188,34 +201,38 @@ final class ProEntitlementStore {
     @discardableResult
     func purchaseSubscription() async -> Bool {
         guard !isPurchasing else { return false }
-        statusMessage = nil
+        isPurchasing = true
+        statusMessage = String(localized: "正在向 App Store 查询订阅商品…")
+        defer { isPurchasing = false }
+
         if product == nil {
             await loadProduct()
         }
         guard let product else {
             let region = await Storefront.current?.countryCode ?? "?"
-            let sk1Detail = await StoreKit1ProductProbe.probe(productID: Self.monthlySubscriptionProductID)
+            let envLabel = await Self.appTransactionSummary()
+            let sk1Detail = await StoreKit1ProductProbe.probe(
+                productID: Self.monthlySubscriptionProductID,
+                timeoutSeconds: 8
+            )
             let base = String(
                 format: NSLocalizedString("订阅商品暂未就绪（商店地区：%@），请确认 App Store 已登录美区账号或稍后重试", comment: ""),
                 region
             )
-            let detail = [lastProductLoadError, sk1Detail].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " | ")
-            if !detail.isEmpty {
-                statusMessage = "\(base)\n\(detail)"
-            } else {
-                statusMessage = base
-            }
+            let sk2Label = lastProductLoadError ?? "SK2 products=0"
+            let detail = [sk2Label, sk1Detail, envLabel].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: "\n")
+            statusMessage = detail.isEmpty ? base : "\(base)\n\(detail)"
             return false
         }
-        isPurchasing = true
-        defer { isPurchasing = false }
+        statusMessage = nil
         do {
             let result = try await product.purchase()
             switch result {
             case .success(let verification):
                 switch verification {
                 case .verified(let transaction):
-                    applyEntitlement(Self.isTransactionActive(transaction))
+                    hasStoreKitEntitlement = Self.isTransactionActive(transaction)
+                    applyEntitlement(hasStoreKitEntitlement || (isTestFlightPreviewAvailable && isPreviewProEnabled))
                     await transaction.finish()
                     statusMessage = String(localized: "已开通爱乐之城 Pro 月度会员")
                     return true
@@ -234,6 +251,21 @@ final class ProEntitlementStore {
         } catch {
             statusMessage = error.localizedDescription
             return false
+        }
+    }
+
+    private static func appTransactionSummary() async -> String {
+        do {
+            let verification = try await AppTransaction.shared
+            switch verification {
+            case .verified(let tx):
+                return "AppTx env=\(tx.environment.rawValue) appID=\(tx.appID ?? 0) bundle=\(tx.bundleID)"
+            case .unverified(let tx, let err):
+                return "AppTx unverified env=\(tx.environment.rawValue) err=\(err.localizedDescription)"
+            }
+        } catch {
+            let nsErr = error as NSError
+            return "AppTx err=\(nsErr.domain)(\(nsErr.code))"
         }
     }
 
@@ -261,9 +293,10 @@ final class ProEntitlementStore {
 private final class StoreKit1ProductProbe: NSObject, SKProductsRequestDelegate {
     private var continuation: CheckedContinuation<String?, Never>?
     private var request: SKProductsRequest?
+    private var timeoutTask: Task<Void, Never>?
     private var selfRetain: StoreKit1ProductProbe?
 
-    static func probe(productID: String) async -> String? {
+    static func probe(productID: String, timeoutSeconds: Double = 8) async -> String? {
         await withCheckedContinuation { continuation in
             let probe = StoreKit1ProductProbe()
             probe.continuation = continuation
@@ -271,6 +304,12 @@ private final class StoreKit1ProductProbe: NSObject, SKProductsRequestDelegate {
             let req = SKProductsRequest(productIdentifiers: [productID])
             req.delegate = probe
             probe.request = req
+            probe.timeoutTask = Task { @MainActor [weak probe] in
+                try? await Task.sleep(for: .seconds(timeoutSeconds))
+                guard !Task.isCancelled else { return }
+                probe?.request?.cancel()
+                probe?.finish("SK1 timeout(\(Int(timeoutSeconds))s)")
+            }
             req.start()
         }
     }
@@ -284,17 +323,21 @@ private final class StoreKit1ProductProbe: NSObject, SKProductsRequestDelegate {
     }
 
     nonisolated func request(_ request: SKRequest, didFailWithError error: Error) {
-        let desc = error.localizedDescription
+        let nsErr = error as NSError
+        let desc = "\(nsErr.domain)(\(nsErr.code)): \(error.localizedDescription)"
         Task { @MainActor in
-            self.finish("SK1 error=\(desc)")
+            self.finish("SK1 err=\(desc)")
         }
     }
 
     private func finish(_ message: String?) {
-        continuation?.resume(returning: message)
+        guard let cont = continuation else { return }
         continuation = nil
+        timeoutTask?.cancel()
+        timeoutTask = nil
         request?.delegate = nil
         request = nil
         selfRetain = nil
+        cont.resume(returning: message)
     }
 }
