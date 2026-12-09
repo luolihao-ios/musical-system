@@ -168,7 +168,7 @@ final class SpotifySourceService: NSObject, ASWebAuthenticationPresentationConte
         }
         let query = "\(item.title) \(item.artistName)".trimmingCharacters(in: .whitespacesAndNewlines)
         guard !query.isEmpty else { return nil }
-        let results = await OnlineCatalog.shared.search(query: query, isPro: isPro)
+        let results = (try? await OnlineCatalog.shared.search(query: query, isPro: isPro)) ?? []
         return results.first(where: { $0.previewURL != nil })
     }
 
@@ -289,7 +289,7 @@ final class SpotifySourceService: NSObject, ASWebAuthenticationPresentationConte
             let items: [Entry]
         }
         let decoded = try JSONDecoder().decode(Response.self, from: data)
-        return decoded.items.compactMap { entry in
+        return decoded.items.compactMap { entry -> SpotifyTrackItem? in
             guard let t = entry.track else { return nil }
             let artist = t.artists.map(\.name).joined(separator: ", ")
             let art = t.album?.images?.first?.url.flatMap(URL.init(string:))
