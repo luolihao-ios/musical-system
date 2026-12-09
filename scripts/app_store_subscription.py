@@ -252,7 +252,8 @@ def ensure_subscription_availability(api, sub_id: str, apply: bool = True) -> di
             codes = {t["id"] for t in territories}
         except RuntimeError:
             codes = set()
-        if ("USA" in codes and "CHN" in codes) or not apply:
+        # Keep non-CHN storefronts only when the main app is not published in mainland China.
+        if ("USA" in codes and "CHN" not in codes) or not apply:
             return {
                 "action": "existing",
                 "id": avail_id,
@@ -266,6 +267,7 @@ def ensure_subscription_availability(api, sub_id: str, apply: bool = True) -> di
         return {"action": "missing"}
 
     all_territories = api.list_all("territories?limit=200")
+    target_territories = [t for t in all_territories if t["id"] != "CHN"]
     created = api.call(
         "subscriptionAvailabilities",
         "POST",
@@ -276,7 +278,7 @@ def ensure_subscription_availability(api, sub_id: str, apply: bool = True) -> di
                 "relationships": {
                     "subscription": {"data": {"type": "subscriptions", "id": sub_id}},
                     "availableTerritories": {
-                        "data": [{"type": "territories", "id": t["id"]} for t in all_territories]
+                        "data": [{"type": "territories", "id": t["id"]} for t in target_territories]
                     },
                 },
             }
@@ -285,9 +287,9 @@ def ensure_subscription_availability(api, sub_id: str, apply: bool = True) -> di
     return {
         "action": "updated" if existing else "created",
         "id": created["id"],
-        "territoryCount": len(all_territories),
-        "includesUSA": any(t["id"] == "USA" for t in all_territories),
-        "includesCHN": any(t["id"] == "CHN" for t in all_territories),
+        "territoryCount": len(target_territories),
+        "includesUSA": any(t["id"] == "USA" for t in target_territories),
+        "includesCHN": any(t["id"] == "CHN" for t in target_territories),
     }
 
 

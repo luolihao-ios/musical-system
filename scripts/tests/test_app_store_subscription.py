@@ -38,7 +38,7 @@ class FakeSubscriptionAPI:
         if path.startswith("territories"):
             return [{"id": "USA"}, {"id": "CHN"}]
         if path.startswith("subscriptionAvailabilities/avail-1/availableTerritories"):
-            return [{"id": "USA"}, {"id": "CHN"}]
+            return [{"id": "USA"}]
         if path.startswith("subscriptions/sub-1/prices"):
             return [{"id": "p-1", "attributes": {"startDate": None}}]
         if path.startswith("appAvailabilities/app-avail-1/territoryAvailabilities"):
@@ -111,6 +111,7 @@ class AppStoreSubscriptionTests(unittest.TestCase):
             self.assertEqual(first["reviewScreenshot"]["action"], "uploaded")
             self.assertEqual(first["availability"]["action"], "created")
             self.assertTrue(first["availability"]["includesUSA"])
+            self.assertFalse(first["availability"]["includesCHN"])
             self.assertEqual(first["prices"]["count"], 1)
             self.assertEqual(first["appAvailability"]["usaChn"]["USA"], True)
             self.assertTrue(first["bundleCapabilities"]["hasInAppPurchase"])

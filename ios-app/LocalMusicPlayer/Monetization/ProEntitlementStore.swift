@@ -165,7 +165,11 @@ final class ProEntitlementStore {
             await loadProduct()
         }
         guard let product else {
-            statusMessage = String(localized: "订阅商品正在准备中，请稍后再试或使用“恢复购买”")
+            let region = await Storefront.current?.countryCode ?? "?"
+            statusMessage = String(
+                format: NSLocalizedString("订阅商品暂未就绪（商店地区：%@），请确认 App Store 已登录美区账号或稍后重试", comment: ""),
+                region
+            )
             return false
         }
         isPurchasing = true
