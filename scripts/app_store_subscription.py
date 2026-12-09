@@ -236,6 +236,101 @@ def ensure_review_screenshot(api, sub_id: str, screenshot_path: Path = DEFAULT_R
     }
 
 
+def ensure_subscription_availability(api, sub_id: str, apply: bool = True) -> dict:
+    existing = None
+    try:
+        existing = api.call(f"subscriptions/{sub_id}/subscriptionAvailability").get("data")
+    except RuntimeError:
+        existing = None
+
+    if existing and existing.get("id"):
+        avail_id = existing["id"]
+        try:
+            territories = api.list_all(
+                f"subscriptionAvailabilities/{avail_id}/availableTerritories?limit=200"
+            )
+            codes = {t["id"] for t in territories}
+        except RuntimeError:
+            codes = set()
+        return {
+            "action": "existing",
+            "id": avail_id,
+            "availableInNewTerritories": existing.get("attributes", {}).get("availableInNewTerritories"),
+            "territoryCount": len(codes),
+            "includesUSA": "USA" in codes,
+            "includesCHN": "CHN" in codes,
+        }
+
+    if not apply:
+        return {"action": "missing"}
+
+    all_territories = api.list_all("territories?limit=200")
+    created = api.call(
+        "subscriptionAvailabilities",
+        "POST",
+        {
+            "data": {
+                "type": "subscriptionAvailabilities",
+                "attributes": {"availableInNewTerritories": True},
+                "relationships": {
+                    "subscription": {"data": {"type": "subscriptions", "id": sub_id}},
+                    "availableTerritories": {
+                        "data": [{"type": "territories", "id": t["id"]} for t in all_territories]
+                    },
+                },
+            }
+        },
+    )["data"]
+    return {
+        "action": "created",
+        "id": created["id"],
+        "territoryCount": len(all_territories),
+        "includesUSA": any(t["id"] == "USA" for t in all_territories),
+        "includesCHN": any(t["id"] == "CHN" for t in all_territories),
+    }
+
+
+def inspect_subscription_prices(api, sub_id: str) -> dict:
+    try:
+        prices = api.list_all(f"subscriptions/{sub_id}/prices?limit=50&include=territory")
+        start_dates = sorted({
+            p.get("attributes", {}).get("startDate")
+            for p in prices
+            if p.get("attributes", {}).get("startDate") is not None
+        })
+        return {"count": len(prices), "startDates": start_dates[:5]}
+    except RuntimeError as exc:
+        return {"error": str(exc)}
+
+
+def inspect_app_availability(api) -> dict:
+    try:
+        avail = api.call(f"apps/{APP_ID}/appAvailabilityV2").get("data")
+        if not avail or not avail.get("id"):
+            return {"status": "missing"}
+        territories = api.list_all(
+            f"appAvailabilities/{avail['id']}/territoryAvailabilities?limit=200"
+        )
+        summary = {}
+        for item in territories:
+            rel_id = (
+                item.get("relationships", {})
+                .get("territory", {})
+                .get("data", {})
+                .get("id")
+            )
+            if rel_id in {"USA", "CHN"}:
+                summary[rel_id] = item.get("attributes", {}).get("available")
+        return {
+            "id": avail["id"],
+            "availableInNewTerritories": avail.get("attributes", {}).get("availableInNewTerritories"),
+            "territoryCount": len(territories),
+            "usaChn": summary,
+        }
+    except RuntimeError as exc:
+        return {"error": str(exc)}
+
+
 def sync_subscription(api, apply: bool = True, screenshot_path: Path = DEFAULT_REVIEW_SCREENSHOT) -> dict:
     validate_localization_limits()
     app = api.call(f"apps/{APP_ID}")["data"]
@@ -254,15 +349,23 @@ def sync_subscription(api, apply: bool = True, screenshot_path: Path = DEFAULT_R
         "productId": sub["attributes"].get("productId"),
         "productIdMatchesExpected": sub["attributes"].get("productId") == EXPECTED_PRODUCT_ID,
         "initialState": sub["attributes"].get("state"),
+        "subscriptionPeriod": sub["attributes"].get("subscriptionPeriod"),
+        "groupLevel": sub["attributes"].get("groupLevel"),
         "applied": apply,
     }
     if not apply:
+        report["availability"] = ensure_subscription_availability(api, sub_id, apply=False)
+        report["prices"] = inspect_subscription_prices(api, sub_id)
+        report["appAvailability"] = inspect_app_availability(api)
         return report
 
     report["groupLocalizations"] = upsert_group_localizations(api, group_id)
     report["subscriptionLocalizations"] = upsert_subscription_localizations(api, sub_id)
     report["subscriptionAttributes"] = update_subscription_attributes(api, sub)
     report["reviewScreenshot"] = ensure_review_screenshot(api, sub_id, screenshot_path=screenshot_path)
+    report["availability"] = ensure_subscription_availability(api, sub_id, apply=True)
+    report["prices"] = inspect_subscription_prices(api, sub_id)
+    report["appAvailability"] = inspect_app_availability(api)
 
     refreshed = api.call(f"subscriptions/{sub_id}")["data"]["attributes"]
     report["finalState"] = refreshed.get("state")

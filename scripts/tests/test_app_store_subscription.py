@@ -20,9 +20,11 @@ class FakeSubscriptionAPI:
             "productId": "com.luolihao.musicalsystem.pro.monthly",
             "state": "MISSING_METADATA",
             "subscriptionPeriod": "ONE_MONTH",
+            "groupLevel": 1,
             "reviewNote": None,
         }
         self.screenshot = None
+        self.availability = None
 
     def list_all(self, path):
         if path.startswith("apps/6806107359/subscriptionGroups"):
@@ -33,6 +35,17 @@ class FakeSubscriptionAPI:
             return list(self.group_locs)
         if path.startswith("subscriptions/sub-1/subscriptionLocalizations"):
             return list(self.sub_locs)
+        if path.startswith("territories"):
+            return [{"id": "USA"}, {"id": "CHN"}]
+        if path.startswith("subscriptionAvailabilities/avail-1/availableTerritories"):
+            return [{"id": "USA"}, {"id": "CHN"}]
+        if path.startswith("subscriptions/sub-1/prices"):
+            return [{"id": "p-1", "attributes": {"startDate": None}}]
+        if path.startswith("appAvailabilities/app-avail-1/territoryAvailabilities"):
+            return [
+                {"id": "ta-1", "attributes": {"available": True}, "relationships": {"territory": {"data": {"id": "USA"}}}},
+                {"id": "ta-2", "attributes": {"available": True}, "relationships": {"territory": {"data": {"id": "CHN"}}}},
+            ]
         raise AssertionError(f"Unexpected list_all: {path}")
 
     def call(self, path, method="GET", payload=None):
@@ -43,6 +56,10 @@ class FakeSubscriptionAPI:
             return {"data": {"id": "sub-1", "attributes": dict(self.sub_attrs)}}
         if method == "GET" and path == "subscriptions/sub-1/appStoreReviewScreenshot":
             return {"data": self.screenshot}
+        if method == "GET" and path == "subscriptions/sub-1/subscriptionAvailability":
+            return {"data": self.availability}
+        if method == "GET" and path == "apps/6806107359/appAvailabilityV2":
+            return {"data": {"id": "app-avail-1", "attributes": {"availableInNewTerritories": True}}}
         if method == "POST" and path == "subscriptionGroupLocalizations":
             loc = {"id": f"gloc-{len(self.group_locs) + 1}", "attributes": dict(payload["data"]["attributes"])}
             self.group_locs.append(loc)
@@ -51,6 +68,9 @@ class FakeSubscriptionAPI:
             loc = {"id": f"sloc-{len(self.sub_locs) + 1}", "attributes": dict(payload["data"]["attributes"])}
             self.sub_locs.append(loc)
             return {"data": loc}
+        if method == "POST" and path == "subscriptionAvailabilities":
+            self.availability = {"id": "avail-1", "attributes": {"availableInNewTerritories": True}}
+            return {"data": self.availability}
         if method == "PATCH" and path == "subscriptions/sub-1":
             self.sub_attrs.update(payload["data"]["attributes"])
             self.sub_attrs["state"] = "READY_TO_SUBMIT"
@@ -79,12 +99,17 @@ class AppStoreSubscriptionTests(unittest.TestCase):
             self.assertEqual(len(first["groupLocalizations"]), 4)
             self.assertEqual(len(first["subscriptionLocalizations"]), 4)
             self.assertEqual(first["reviewScreenshot"]["action"], "uploaded")
+            self.assertEqual(first["availability"]["action"], "created")
+            self.assertTrue(first["availability"]["includesUSA"])
+            self.assertEqual(first["prices"]["count"], 1)
+            self.assertEqual(first["appAvailability"]["usaChn"]["USA"], True)
             self.assertFalse(first["submittedForReview"])
 
             second = submod.sync_subscription(api, apply=True, screenshot_path=shot)
             self.assertTrue(all(item["action"] == "unchanged" for item in second["groupLocalizations"]))
             self.assertTrue(all(item["action"] == "unchanged" for item in second["subscriptionLocalizations"]))
             self.assertEqual(second["reviewScreenshot"]["action"], "existing")
+            self.assertEqual(second["availability"]["action"], "existing")
 
 
 if __name__ == "__main__":
