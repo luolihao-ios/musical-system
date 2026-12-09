@@ -18,11 +18,11 @@ struct MusicSourcesView: View {
     ]
 
     private var serverSources: [MusicSourceKind] {
-        MusicSourceKind.allCases.filter { $0.section == .musicServers }
+        MusicSourceKind.allCases.filter { $0.isVisibleInUI && $0.section == .musicServers }
     }
 
     private var cloudSources: [MusicSourceKind] {
-        MusicSourceKind.allCases.filter { $0.section == .cloudDrives }
+        MusicSourceKind.allCases.filter { $0.isVisibleInUI && $0.section == .cloudDrives }
     }
 
     var body: some View {

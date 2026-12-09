@@ -133,4 +133,18 @@ final class MusicSourcesTests: XCTestCase {
             )
         )
     }
+
+    func testSpotifySavedTracksDecodeAndGoogleDriveHiddenFromUI() throws {
+        XCTAssertFalse(MusicSourceKind.googleDrive.isVisibleInUI)
+        XCTAssertTrue(MusicSourceKind.spotify.isVisibleInUI)
+        let json = Data(#"{"items":[{"track":{"id":"sp1","name":"Night Drive","artists":[{"name":"Synthwave"}],"album":{"name":"Neon","images":[{"url":"https://i.scdn.co/image/1"}]},"preview_url":"https://p.scdn.co/mp3-preview/1","uri":"spotify:track:sp1"}}]}"#.utf8)
+        let items = try SpotifySourceService.decodeSavedTracks(json)
+        let first = try XCTUnwrap(items.first)
+        XCTAssertEqual(first.title, "Night Drive")
+        XCTAssertEqual(first.artistName, "Synthwave")
+        XCTAssertEqual(first.catalogTrack?.provider, "Spotify")
+        let challenge = SpotifySourceService.codeChallenge(for: "test-verifier")
+        XCTAssertFalse(challenge.contains("="))
+        XCTAssertFalse(challenge.contains("+"))
+    }
 }

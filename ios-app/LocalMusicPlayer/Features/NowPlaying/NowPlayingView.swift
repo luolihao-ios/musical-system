@@ -46,9 +46,10 @@ struct NowPlayingView: View {
     @State private var showLyricShare = false
     @State private var paywallFeature: ProFeature?
     @State private var scrubbingProgress: Double?
-    private enum VerticalDragMode {
+    private enum PlayerDragMode {
         case panelDismiss
         case nextTrackPush
+        case horizontalSwipe
     }
 
     private struct PreloadedTheme: Equatable {
@@ -56,8 +57,9 @@ struct NowPlayingView: View {
         let theme: NowPlayingArtworkTheme
     }
 
-    @State private var activeDragMode: VerticalDragMode?
+    @State private var activeDragMode: PlayerDragMode?
     @State private var nextTrackDragOffset: CGFloat = 0
+    @State private var horizontalSwipeOffset: CGFloat = 0
     @State private var isTransitioningToNext = false
     @State private var lockedNextTarget: (index: Int, track: TrackSnapshot)?
     @State private var preloadedNextTheme: PreloadedTheme?
@@ -424,25 +426,28 @@ struct NowPlayingView: View {
     private func compactPlayer(in size: CGSize, artworkSide: CGFloat) -> some View {
         VStack(spacing: 0) {
             GeometryReader { viewport in
-                if contentMode == .lyrics {
-                    lyricsContent(in: viewport.size)
-                        .padding(.horizontal, 26)
-                } else {
-                    VStack(spacing: 18) {
-                        Spacer(minLength: 4)
-                        artwork(side: min(artworkSide, viewport.size.width - 48, viewport.size.height - (model.hasLyrics ? 96 : 36)))
-                        if model.hasLyrics {
-                            lyricSnippet
-                        } else if model.isSearchingLyrics || !model.lyricsSearchMessage.isEmpty {
-                            Text(model.isSearchingLyrics ? String(localized: "正在查找歌词…") : model.lyricsSearchMessage)
-                                .font(.caption)
-                                .foregroundStyle(foreground.opacity(0.65))
+                Group {
+                    if contentMode == .lyrics {
+                        lyricsContent(in: viewport.size)
+                            .padding(.horizontal, 26)
+                    } else {
+                        VStack(spacing: 18) {
+                            Spacer(minLength: 4)
+                            artwork(side: min(artworkSide, viewport.size.width - 48, viewport.size.height - (model.hasLyrics ? 96 : 36)))
+                            if model.hasLyrics {
+                                lyricSnippet
+                            } else if model.isSearchingLyrics || !model.lyricsSearchMessage.isEmpty {
+                                Text(model.isSearchingLyrics ? String(localized: "正在查找歌词…") : model.lyricsSearchMessage)
+                                    .font(.caption)
+                                    .foregroundStyle(foreground.opacity(0.65))
+                            }
+                            Spacer(minLength: 4)
                         }
-                        Spacer(minLength: 4)
+                        .padding(.horizontal, 24)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
                     }
-                    .padding(.horizontal, 24)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
+                .offset(x: horizontalSwipeOffset)
             }
 
             VStack(spacing: 20) {
@@ -627,7 +632,10 @@ struct NowPlayingView: View {
 
     @ViewBuilder
     private func lyricsContent(in size: CGSize) -> some View {
-        VStack(spacing: 8) {
+        VStack(spacing: 10) {
+            if let track = model.state.currentTrack {
+                songDetailSummaryHeader(track)
+            }
             if model.hasLyrics {
                 lyricsToolbar
                 SyncedLyricsView(
@@ -656,6 +664,39 @@ struct NowPlayingView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .accessibilityIdentifier("player.lyrics.full")
         .transition(.opacity)
+    }
+
+    private func songDetailSummaryHeader(_ track: TrackSnapshot) -> some View {
+        HStack(spacing: 12) {
+            ArtworkView(path: track.artworkReference, cornerRadius: 10)
+                .frame(width: 46, height: 46)
+            VStack(alignment: .leading, spacing: 3) {
+                Text(track.title)
+                    .font(.subheadline.weight(.bold))
+                    .foregroundStyle(foreground)
+                    .lineLimit(1)
+                let meta = [track.artist, track.album]
+                    .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+                    .filter { !$0.isEmpty }
+                    .joined(separator: " · ")
+                Text(meta.isEmpty ? track.artist : meta)
+                    .font(.caption)
+                    .foregroundStyle(foreground.opacity(0.72))
+                    .lineLimit(1)
+            }
+            Spacer(minLength: 0)
+            if track.isShortPreview {
+                Text("试听")
+                    .font(.caption2.weight(.semibold))
+                    .foregroundStyle(foreground.opacity(0.9))
+                    .padding(.horizontal, 7)
+                    .padding(.vertical, 3)
+                    .background(foreground.opacity(0.14), in: Capsule())
+            }
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 10)
+        .background(foreground.opacity(0.10), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
     }
 
     private var lyricsToolbar: some View {
@@ -1031,16 +1072,21 @@ struct NowPlayingView: View {
                 }
             }
             .onChanged { value in
-                guard contentMode == .artwork, scrubbingProgress == nil, !isTransitioningToNext else { return }
+                guard scrubbingProgress == nil, !isTransitioningToNext else { return }
                 let dx = value.translation.width
                 let dy = value.translation.height
                 if activeDragMode == nil {
-                    guard abs(dy) >= 6, abs(dy) >= abs(dx) else { return }
-                    if dy < 0 {
-                        activeDragMode = .nextTrackPush
-                        lockedNextTarget = model.upcomingTrackEntry
+                    if abs(dx) >= 12 && abs(dx) > abs(dy) * 1.25 {
+                        activeDragMode = .horizontalSwipe
+                    } else if contentMode == .artwork && abs(dy) >= 6 && abs(dy) >= abs(dx) {
+                        if dy < 0 {
+                            activeDragMode = .nextTrackPush
+                            lockedNextTarget = model.upcomingTrackEntry
+                        } else {
+                            activeDragMode = .panelDismiss
+                        }
                     } else {
-                        activeDragMode = .panelDismiss
+                        return
                     }
                 }
                 switch activeDragMode {
@@ -1057,12 +1103,24 @@ struct NowPlayingView: View {
                             nextTrackDragOffset = max(-72, raw * 0.30)
                         }
                     }
+                case .horizontalSwipe:
+                    let clamped: CGFloat
+                    if contentMode == .artwork {
+                        clamped = max(-110, min(110, dx * 0.45))
+                    } else {
+                        clamped = max(0, min(110, dx * 0.45))
+                    }
+                    var transaction = Transaction()
+                    transaction.disablesAnimations = true
+                    withTransaction(transaction) {
+                        horizontalSwipeOffset = clamped
+                    }
                 case nil:
                     break
                 }
             }
             .onEnded { value in
-                guard contentMode == .artwork, scrubbingProgress == nil, !isTransitioningToNext else { return }
+                guard scrubbingProgress == nil, !isTransitioningToNext else { return }
                 let mode = activeDragMode
                 activeDragMode = nil
                 switch mode {
@@ -1083,6 +1141,39 @@ struct NowPlayingView: View {
                             withAnimation(.spring(response: 0.28, dampingFraction: 0.86)) {
                                 nextTrackDragOffset = 0
                             }
+                        }
+                    }
+                case .horizontalSwipe:
+                    let dx = value.translation.width
+                    let predicted = value.predictedEndTranslation.width
+                    let resetOffset = {
+                        if reduceMotion {
+                            horizontalSwipeOffset = 0
+                        } else {
+                            withAnimation(.spring(response: 0.28, dampingFraction: 0.86)) {
+                                horizontalSwipeOffset = 0
+                            }
+                        }
+                    }
+                    if contentMode == .artwork {
+                        if dx >= 55 || predicted >= 110 {
+                            // 右滑切歌（下一首）
+                            resetOffset()
+                            Task { @MainActor in await model.next() }
+                        } else if dx <= -55 || predicted <= -110 {
+                            // 左滑进入歌曲详情与歌词页
+                            resetOffset()
+                            switchContent(to: .lyrics)
+                        } else {
+                            resetOffset()
+                        }
+                    } else {
+                        if dx >= 55 || predicted >= 110 {
+                            // 详情页右滑返回封面播放页
+                            resetOffset()
+                            switchContent(to: .artwork)
+                        } else {
+                            resetOffset()
                         }
                     }
                 case nil:

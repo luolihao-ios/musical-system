@@ -9,6 +9,8 @@ struct SourceBrowserView: View {
     @State private var items: [SourceDirectoryItem] = []
     @State private var tracks: [CatalogTrack] = []
     @State private var appleMusic: AppleMusicSourceService = .shared
+    @State private var spotify: SpotifySourceService = .shared
+    @State private var resolvingSpotifyID: String?
     @State private var query = ""
     @State private var isLoading = false
     @State private var errorMessage: String?
@@ -32,6 +34,8 @@ struct SourceBrowserView: View {
                 }
             } else if kind == .appleMusic {
                 appleMusicContent
+            } else if kind == .spotify {
+                spotifyContent
             } else if config.effectiveProtocol == .webdav {
                 webdavContent
             } else {
@@ -46,7 +50,10 @@ struct SourceBrowserView: View {
         .navigationBarTitleDisplayMode(.inline)
         .searchable(text: $query, prompt: Text("搜索云端歌曲或文件夹"))
         .onSubmit(of: .search) {
-            Task { await loadContent() }
+            Task { await loadContent(forceRefresh: true) }
+        }
+        .refreshable {
+            await loadContent(forceRefresh: true)
         }
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
@@ -216,7 +223,68 @@ struct SourceBrowserView: View {
         .buttonStyle(.plain)
     }
 
-    private func loadContent() async {
+    @ViewBuilder
+    private var spotifyContent: some View {
+        let filtered = spotify.tracks.filter { item in
+            let q = query.trimmingCharacters(in: .whitespacesAndNewlines)
+            return q.isEmpty
+                || item.title.localizedStandardContains(q)
+                || item.artistName.localizedStandardContains(q)
+        }
+        if filtered.isEmpty {
+            ContentUnavailableView("暂无导入的 Spotify 曲目", systemImage: "music.note")
+        } else {
+            ForEach(filtered) { item in
+                Button {
+                    Task { await playSpotifyItem(item) }
+                } label: {
+                    HStack(spacing: 12) {
+                        CachedRemoteImage(url: item.artworkURL, cornerRadius: 8, maxPixelSize: 160)
+                            .frame(width: 46, height: 46)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(item.title).lineLimit(1)
+                            Text(item.artistName)
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                                .lineLimit(1)
+                        }
+                        Spacer()
+                        if resolvingSpotifyID == item.id {
+                            ProgressView().controlSize(.small)
+                        } else {
+                            Image(systemName: "play.circle")
+                                .font(.title3)
+                                .foregroundStyle(PlayerTheme.accent)
+                        }
+                    }
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+            }
+        }
+    }
+
+    private func playSpotifyItem(_ item: SpotifyTrackItem) async {
+        resolvingSpotifyID = item.id
+        defer { resolvingSpotifyID = nil }
+        if let playable = await spotify.resolvePlayableTrack(for: item, isPro: ProEntitlementStore.shared.isPro) {
+            NotificationCenter.default.post(name: .openNowPlayingPanel, object: nil)
+            try? await library.toggleCatalogPreview(playable, in: [playable])
+        } else {
+            ToastCenter.shared.show(String(localized: "暂未匹配到可播放音源"), systemImage: "music.note")
+        }
+    }
+
+    private func loadContent(forceRefresh: Bool = false) async {
+        // Apple Music / Spotify 已有缓存且非强制刷新时直接展示，不再转圈重新请求
+        let trimmedQuery = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !forceRefresh && config.effectiveProtocol == .appleMusic && trimmedQuery.isEmpty && !appleMusic.results.isEmpty {
+            await appleMusic.search(term: "Pop", forceRefresh: false)
+            return
+        }
+        if !forceRefresh && config.effectiveProtocol == .spotify && spotify.hasLoadedOnce && !spotify.tracks.isEmpty {
+            return
+        }
         isLoading = true
         errorMessage = nil
         defer { isLoading = false }
@@ -233,9 +301,15 @@ struct SourceBrowserView: View {
             case .googleDrive:
                 tracks = try await GoogleDriveClient.shared.fetchAudioFiles(config: config, query: query)
             case .appleMusic:
-                let searchKeyword = query.trimmingCharacters(in: .whitespacesAndNewlines)
-                await appleMusic.search(term: searchKeyword.isEmpty ? "Pop" : searchKeyword)
+                await appleMusic.search(term: trimmedQuery.isEmpty ? "Pop" : trimmedQuery, forceRefresh: forceRefresh)
                 errorMessage = appleMusic.errorMessage
+            case .spotify:
+                try await spotify.fetchLibrary(
+                    accessToken: config.apiToken,
+                    refreshToken: config.password,
+                    clientID: config.userId,
+                    forceRefresh: forceRefresh
+                )
             }
         } catch {
             errorMessage = error.localizedDescription

@@ -7,14 +7,10 @@ struct SourceConfigSheet: View {
     @Bindable var store: MusicSourceStore = .shared
     @Environment(\.dismiss) private var dismiss
 
-    @State private var name = ""
     @State private var serverURL = ""
     @State private var username = ""
     @State private var password = ""
-    @State private var rootPath = "/"
-    @State private var apiToken = ""
-    @State private var userId = ""
-    @State private var selectedProtocol: MusicSourceProtocol = .webdav
+    @State private var spotifyClientID = ""
     @State private var isTesting = false
     @State private var errorMessage: String?
 
@@ -23,8 +19,8 @@ struct SourceConfigSheet: View {
             Form {
                 if kind == .appleMusic {
                     appleMusicSection
-                } else if kind == .googleDrive {
-                    googleDriveSection
+                } else if kind == .spotify {
+                    spotifySection
                 } else {
                     serverConfigSection
                 }
@@ -46,7 +42,7 @@ struct SourceConfigSheet: View {
                             if isTesting {
                                 ProgressView().padding(.trailing, 6)
                             }
-                            Text(kind == .appleMusic ? String(localized: "授权并启用") : String(localized: "测试并保存"))
+                            Text(primaryActionTitle)
                                 .fontWeight(.semibold)
                             Spacer()
                         }
@@ -73,56 +69,43 @@ struct SourceConfigSheet: View {
         }
     }
 
-    private var serverConfigSection: some View {
-        Group {
-            Section("连接信息") {
-                TextField("显示名称", text: $name)
-                if kind.supportsProtocolToggle {
-                    Picker("接入协议", selection: $selectedProtocol) {
-                        Text("WebDAV").tag(MusicSourceProtocol.webdav)
-                        Text("Subsonic").tag(MusicSourceProtocol.subsonic)
-                    }
-                }
-                TextField(kind.placeholderURL, text: $serverURL)
-                    .textInputAutocapitalization(.never)
-                    .autocorrectionDisabled()
-                    .keyboardType(.URL)
-                TextField("用户名", text: $username)
-                    .textInputAutocapitalization(.never)
-                    .autocorrectionDisabled()
-                SecureField("密码", text: $password)
-                if selectedProtocol == .webdav {
-                    TextField("根目录路径（例如 /）", text: $rootPath)
-                        .textInputAutocapitalization(.never)
-                        .autocorrectionDisabled()
-                }
-            }
-            if selectedProtocol == .emby || selectedProtocol == .jellyfin {
-                Section("可选访问令牌") {
-                    SecureField("API Key / Token（留空则用账号密码登录）", text: $apiToken)
-                        .textInputAutocapitalization(.never)
-                        .autocorrectionDisabled()
-                    TextField("User ID（配合 API Key 使用）", text: $userId)
-                        .textInputAutocapitalization(.never)
-                        .autocorrectionDisabled()
-                }
-            }
+    private var primaryActionTitle: String {
+        switch kind {
+        case .appleMusic: return String(localized: "授权并启用")
+        case .spotify: return String(localized: "登录 Spotify 账号")
+        default: return String(localized: "测试并保存")
         }
     }
 
-    private var googleDriveSection: some View {
+    private var serverConfigSection: some View {
+        Section("连接信息") {
+            TextField(kind.placeholderURL, text: $serverURL)
+                .textInputAutocapitalization(.never)
+                .autocorrectionDisabled()
+                .keyboardType(.URL)
+            TextField("用户名", text: $username)
+                .textInputAutocapitalization(.never)
+                .autocorrectionDisabled()
+            SecureField("密码", text: $password)
+        }
+    }
+
+    private var spotifySection: some View {
         Section {
-            TextField("显示名称", text: $name)
-            SecureField("Google Drive OAuth Access Token", text: $apiToken)
-                .textInputAutocapitalization(.never)
-                .autocorrectionDisabled()
-            TextField("限定文件夹 ID（可选，留空遍历全部音频）", text: $rootPath)
-                .textInputAutocapitalization(.never)
-                .autocorrectionDisabled()
+            Text("登录您的 Spotify 账号，一键导入收藏曲库并在爱乐之城中缓存与播放。")
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
+            if SpotifySourceService.bundledClientID.isEmpty {
+                TextField("Spotify Client ID", text: $spotifyClientID)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+            }
         } header: {
-            Text("Google Drive")
+            Text("Spotify")
         } footer: {
-            Text("请输入拥有只读 drive.readonly 权限的 OAuth Access Token，应用将直连官方 Drive API 拉取您的云端音频列表。")
+            if SpotifySourceService.bundledClientID.isEmpty {
+                Text("可在 Spotify Developer Dashboard 免费创建应用，回调地址填写 musemusic://spotify-callback。")
+            }
         }
     }
 
@@ -138,14 +121,10 @@ struct SourceConfigSheet: View {
 
     private func loadExisting() {
         let existing = store.config(for: kind)
-        name = existing.name
         serverURL = prefilledURL ?? existing.serverURL
         username = existing.username
         password = existing.password
-        rootPath = existing.rootPath
-        apiToken = existing.apiToken
-        userId = existing.userId
-        selectedProtocol = existing.effectiveProtocol
+        spotifyClientID = existing.userId.isEmpty ? SpotifySourceService.bundledClientID : existing.userId
     }
 
     private func testAndSave() async {
@@ -155,14 +134,14 @@ struct SourceConfigSheet: View {
 
         var candidate = MusicSourceConfig(
             kind: kind,
-            name: name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? kind.displayName : name,
+            name: kind.displayName,
             serverURL: serverURL,
             username: username.trimmingCharacters(in: .whitespacesAndNewlines),
             password: password,
-            rootPath: rootPath,
-            apiToken: apiToken.trimmingCharacters(in: .whitespacesAndNewlines),
-            userId: userId.trimmingCharacters(in: .whitespacesAndNewlines),
-            protocolOverride: kind.supportsProtocolToggle ? selectedProtocol : nil,
+            rootPath: "/",
+            apiToken: "",
+            userId: "",
+            protocolOverride: nil,
             isEnabled: true
         )
 
@@ -196,6 +175,11 @@ struct SourceConfigSheet: View {
                         userInfo: [NSLocalizedDescriptionKey: AppleMusicSourceService.shared.errorMessage ?? String(localized: "Apple Music 授权失败")]
                     )
                 }
+            case .spotify:
+                let auth = try await SpotifySourceService.shared.signInAndSync(clientIDOverride: spotifyClientID)
+                candidate.apiToken = auth.accessToken
+                candidate.password = auth.refreshToken
+                candidate.userId = auth.clientID
             }
             store.save(candidate)
             ToastCenter.shared.show(String(localized: "音乐源已连接"), systemImage: "checkmark.circle.fill")

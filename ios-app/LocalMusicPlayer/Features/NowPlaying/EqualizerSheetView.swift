@@ -90,7 +90,9 @@ struct EqualizerSheetView: View {
                             .background(PlayerTheme.accent, in: Capsule())
                     }
                 }
-                Text(eqStore.settings.isEnabled ? eqStore.settings.preset.title : String(localized: "未开启（原声直出）"))
+                Text(eqStore.settings.isEnabled
+                     ? "\(eqStore.settings.preset.title) · \(eqStore.settings.preset.styleDescription)"
+                     : String(localized: "未开启（原声直出）"))
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }

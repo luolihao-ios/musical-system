@@ -26,6 +26,8 @@ final class AVPlayerEngine: AudioEngine {
     private var loadGeneration = UUID()
     private var stallRecoveryTask: Task<Void, Never>?
     private var equalizerSettings: EqualizerSettings = EqualizerSettings()
+    private weak var activeTapItem: AVPlayerItem?
+    private var activeTapController: EqualizerTapController?
 
     init() {
         let session = AVAudioSession.sharedInstance()
@@ -207,6 +209,8 @@ final class AVPlayerEngine: AudioEngine {
         preloadedAsset = nil
         preloadedAt = nil
         removeItemObservers()
+        activeTapItem = nil
+        activeTapController = nil
         player.replaceCurrentItem(with: nil)
     }
 
@@ -218,11 +222,16 @@ final class AVPlayerEngine: AudioEngine {
             player.rate = targetRate
         }
         guard let item = player.currentItem else { return }
-        let generation = loadGeneration
-        if !settings.hasActiveEQ {
+        // 若当前曲目已挂接 Tap，原地零延迟刷新参数，切音效立刻生效
+        if activeTapItem === item, let controller = activeTapController {
+            controller.update(settings: settings)
+            return
+        }
+        guard settings.hasActiveEQ else {
             item.audioMix = nil
             return
         }
+        let generation = loadGeneration
         Task { [weak self] in
             await self?.applyAudioMixIfNeeded(to: item, generation: generation)
         }
@@ -311,15 +320,23 @@ final class AVPlayerEngine: AudioEngine {
     }
 
     private func applyAudioMixIfNeeded(to item: AVPlayerItem, generation: UUID) async {
-        guard equalizerSettings.hasActiveEQ else {
+        if activeTapItem === item, let controller = activeTapController {
+            controller.update(settings: equalizerSettings)
+            return
+        }
+        // Pro 用户播放时预先挂接实时均衡器通道，后续切换风格预设零延迟即时听感变化
+        guard equalizerSettings.hasActiveEQ || ProEntitlementStore.cachedIsPro else {
             if loadGeneration == generation, player.currentItem === item {
                 item.audioMix = nil
             }
             return
         }
-        let mix = await EqualizerAudioTap.makeAudioMix(for: item.asset, settings: equalizerSettings)
+        guard let built = await EqualizerAudioTap.makeAudioMix(for: item.asset, settings: equalizerSettings) else { return }
         guard loadGeneration == generation, player.currentItem === item else { return }
-        item.audioMix = mix
+        activeTapItem = item
+        activeTapController = built.controller
+        built.controller.update(settings: equalizerSettings)
+        item.audioMix = built.mix
     }
 
     private func handlePlaybackStall(for item: AVPlayerItem, generation: UUID) {
