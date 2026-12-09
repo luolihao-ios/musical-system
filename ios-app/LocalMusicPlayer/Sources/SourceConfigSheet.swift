@@ -10,7 +10,6 @@ struct SourceConfigSheet: View {
     @State private var serverURL = ""
     @State private var username = ""
     @State private var password = ""
-    @State private var spotifyClientID = ""
     @State private var isTesting = false
     @State private var errorMessage: String?
 
@@ -19,8 +18,6 @@ struct SourceConfigSheet: View {
             Form {
                 if kind == .appleMusic {
                     appleMusicSection
-                } else if kind == .spotify {
-                    spotifySection
                 } else {
                     serverConfigSection
                 }
@@ -70,11 +67,7 @@ struct SourceConfigSheet: View {
     }
 
     private var primaryActionTitle: String {
-        switch kind {
-        case .appleMusic: return String(localized: "授权并启用")
-        case .spotify: return String(localized: "登录 Spotify 账号")
-        default: return String(localized: "测试并保存")
-        }
+        kind == .appleMusic ? String(localized: "授权并启用") : String(localized: "测试并保存")
     }
 
     private var serverConfigSection: some View {
@@ -87,25 +80,6 @@ struct SourceConfigSheet: View {
                 .textInputAutocapitalization(.never)
                 .autocorrectionDisabled()
             SecureField("密码", text: $password)
-        }
-    }
-
-    private var spotifySection: some View {
-        Section {
-            Text("登录您的 Spotify 账号，一键导入收藏曲库并在爱乐之城中缓存与播放。")
-                .font(.subheadline)
-                .foregroundStyle(.secondary)
-            if SpotifySourceService.bundledClientID.isEmpty {
-                TextField("Spotify Client ID", text: $spotifyClientID)
-                    .textInputAutocapitalization(.never)
-                    .autocorrectionDisabled()
-            }
-        } header: {
-            Text("Spotify")
-        } footer: {
-            if SpotifySourceService.bundledClientID.isEmpty {
-                Text("可在 Spotify Developer Dashboard 免费创建应用，回调地址填写 musemusic://spotify-callback。")
-            }
         }
     }
 
@@ -124,7 +98,6 @@ struct SourceConfigSheet: View {
         serverURL = prefilledURL ?? existing.serverURL
         username = existing.username
         password = existing.password
-        spotifyClientID = existing.userId.isEmpty ? SpotifySourceService.bundledClientID : existing.userId
     }
 
     private func testAndSave() async {
@@ -175,11 +148,6 @@ struct SourceConfigSheet: View {
                         userInfo: [NSLocalizedDescriptionKey: AppleMusicSourceService.shared.errorMessage ?? String(localized: "Apple Music 授权失败")]
                     )
                 }
-            case .spotify:
-                let auth = try await SpotifySourceService.shared.signInAndSync(clientIDOverride: spotifyClientID)
-                candidate.apiToken = auth.accessToken
-                candidate.password = auth.refreshToken
-                candidate.userId = auth.clientID
             }
             store.save(candidate)
             ToastCenter.shared.show(String(localized: "音乐源已连接"), systemImage: "checkmark.circle.fill")

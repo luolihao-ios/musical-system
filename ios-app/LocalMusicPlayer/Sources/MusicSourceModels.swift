@@ -14,7 +14,6 @@ enum MusicSourceProtocol: String, Codable, Hashable, Sendable {
     case webdav
     case googleDrive
     case appleMusic
-    case spotify
 }
 
 enum MusicSourceKind: String, CaseIterable, Identifiable, Codable, Sendable {
@@ -24,7 +23,6 @@ enum MusicSourceKind: String, CaseIterable, Identifiable, Codable, Sendable {
     case fnos
     case jellyfin
     case appleMusic
-    case spotify
     case webdav
     case googleDrive
 
@@ -36,7 +34,7 @@ enum MusicSourceKind: String, CaseIterable, Identifiable, Codable, Sendable {
 
     var section: MusicSourceSection {
         switch self {
-        case .navidrome, .subsonic, .emby, .fnos, .jellyfin, .appleMusic, .spotify:
+        case .navidrome, .subsonic, .emby, .fnos, .jellyfin, .appleMusic:
             return .musicServers
         case .webdav, .googleDrive:
             return .cloudDrives
@@ -51,7 +49,6 @@ enum MusicSourceKind: String, CaseIterable, Identifiable, Codable, Sendable {
         case .fnos: return String(localized: "飞牛")
         case .jellyfin: return "Jellyfin"
         case .appleMusic: return "Apple Music"
-        case .spotify: return "Spotify"
         case .webdav: return "WebDAV / AList"
         case .googleDrive: return "Google Drive"
         }
@@ -65,7 +62,6 @@ enum MusicSourceKind: String, CaseIterable, Identifiable, Codable, Sendable {
         case .fnos: return "externaldrive.connected.to.line.below"
         case .jellyfin: return "play.rectangle.on.rectangle"
         case .appleMusic: return "music.note"
-        case .spotify: return "dot.radiowaves.left.and.right"
         case .webdav: return "externaldrive.connected.to.line.below"
         case .googleDrive: return "triangle.fill"
         }
@@ -73,7 +69,7 @@ enum MusicSourceKind: String, CaseIterable, Identifiable, Codable, Sendable {
 
     var disconnectedStatusText: String {
         switch self {
-        case .appleMusic, .spotify, .googleDrive:
+        case .appleMusic, .googleDrive:
             return String(localized: "未连接")
         case .navidrome, .subsonic, .emby, .fnos, .jellyfin, .webdav:
             return String(localized: "未启用")
@@ -89,7 +85,7 @@ enum MusicSourceKind: String, CaseIterable, Identifiable, Codable, Sendable {
         case .jellyfin: return "http://192.168.1.10:8096"
         case .webdav: return "http://192.168.1.10:5244/dav"
         case .googleDrive: return "https://www.googleapis.com/drive/v3"
-        case .appleMusic, .spotify: return ""
+        case .appleMusic: return ""
         }
     }
 
@@ -101,7 +97,6 @@ enum MusicSourceKind: String, CaseIterable, Identifiable, Codable, Sendable {
         case .fnos, .webdav: return .webdav
         case .googleDrive: return .googleDrive
         case .appleMusic: return .appleMusic
-        case .spotify: return .spotify
         }
     }
 
@@ -280,7 +275,7 @@ final class MusicSourceStore {
                         return (try? await EmbyJellyfinClient.shared.fetchAudioTracks(config: config, query: keyword)) ?? []
                     case .googleDrive:
                         return (try? await GoogleDriveClient.shared.fetchAudioFiles(config: config, query: keyword)) ?? []
-                    case .webdav, .appleMusic, .spotify:
+                    case .webdav, .appleMusic:
                         return []
                     }
                 }
@@ -315,7 +310,7 @@ final class MusicSourceStore {
                 headers: ["X-Emby-Token": config.apiToken],
                 forPrefix: base.absoluteString
             )
-        case .subsonic, .appleMusic, .spotify:
+        case .subsonic, .appleMusic:
             break
         }
     }
