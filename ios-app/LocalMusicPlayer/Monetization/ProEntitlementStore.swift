@@ -124,24 +124,28 @@ final class ProEntitlementStore {
             self.hasActivePreviewOverride = (effectiveOverride != .none)
             let cached = defaults.bool(forKey: Self.proCacheKey)
             let cachedExpTimestamp = defaults.double(forKey: Self.proExpirationKey)
-            if cachedExpTimestamp > 0 {
-                let expDate = Date(timeIntervalSince1970: cachedExpTimestamp)
-                if expDate > Date() {
-                    self.subscriptionExpirationDate = expDate
-                    self.hasStoreKitEntitlement = true
-                    self.hasRealSubscription = true
-                }
+            let cachedActiveExpiration: Date? = cachedExpTimestamp > 0
+                ? {
+                    let exp = Date(timeIntervalSince1970: cachedExpTimestamp)
+                    return exp > Date() ? exp : nil
+                }()
+                : nil
+            if let cachedActiveExpiration {
+                self.subscriptionExpirationDate = cachedActiveExpiration
+                self.hasStoreKitEntitlement = true
+                self.hasRealSubscription = true
             } else if cached {
                 self.hasStoreKitEntitlement = true
             }
+            let cachedUnlocked = cached || (cachedActiveExpiration != nil)
             if Self.enablesTestFlightPreviewToggle && Self.isSandboxEnvironment {
                 switch effectiveOverride {
                 case .forcePro: self.isPro = true
                 case .forceFree: self.isPro = false
-                case .none: self.isPro = cached || (self.subscriptionExpirationDate.map { $0 > Date() } ?? false)
+                case .none: self.isPro = cachedUnlocked
                 }
             } else {
-                self.isPro = cached || (self.subscriptionExpirationDate.map { $0 > Date() } ?? false)
+                self.isPro = cachedUnlocked
             }
         }
     }
