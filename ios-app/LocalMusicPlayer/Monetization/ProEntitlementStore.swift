@@ -79,6 +79,10 @@ final class ProEntitlementStore {
 
     private(set) var isPro: Bool
     private(set) var isPreviewProEnabled: Bool
+    private(set) var hasActivePreviewOverride = false
+    private(set) var hasRealSubscription = false
+    private(set) var subscriptionExpirationDate: Date?
+    private(set) var willAutoRenew: Bool?
     private(set) var product: Product?
     private(set) var isLoadingProduct = false
     private(set) var isPurchasing = false
@@ -97,12 +101,14 @@ final class ProEntitlementStore {
     private var isStarted = false
     private var productLoadTask: Task<Product?, Never>?
     @ObservationIgnored private var updatesTask: Task<Void, Never>?
+    @ObservationIgnored private var expirationTask: Task<Void, Never>?
 
     init(defaults: UserDefaults = .standard, isProOverride: Bool? = nil) {
         self.defaults = defaults
         if let isProOverride {
             self.hasFixedOverride = true
             self.isPreviewProEnabled = false
+            self.hasActivePreviewOverride = false
             self.previewOverride = .none
             self.isPro = isProOverride
         } else {
@@ -112,6 +118,7 @@ final class ProEntitlementStore {
             let effectiveOverride: TestFlightPreviewOverride = (savedOverride != .none) ? savedOverride : (legacyPreview ? .forcePro : .none)
             self.previewOverride = effectiveOverride
             self.isPreviewProEnabled = (effectiveOverride == .forcePro)
+            self.hasActivePreviewOverride = (effectiveOverride != .none)
             let cached = defaults.bool(forKey: Self.proCacheKey)
             if Self.enablesTestFlightPreviewToggle && Self.isSandboxEnvironment {
                 switch effectiveOverride {
@@ -127,6 +134,7 @@ final class ProEntitlementStore {
 
     isolated deinit {
         updatesTask?.cancel()
+        expirationTask?.cancel()
     }
 
     func start() {
@@ -184,14 +192,43 @@ final class ProEntitlementStore {
         return hasStoreKitEntitlement
     }
 
+    private func clearPreviewOverride() {
+        previewOverride = .none
+        isPreviewProEnabled = false
+        hasActivePreviewOverride = false
+        defaults.set(false, forKey: Self.previewProKey)
+        defaults.set(TestFlightPreviewOverride.none.rawValue, forKey: Self.previewOverrideKey)
+    }
+
     func setTestFlightPreviewPro(_ enabled: Bool) {
         guard isTestFlightPreviewAvailable else { return }
         let override: TestFlightPreviewOverride = enabled ? .forcePro : .forceFree
         previewOverride = override
         isPreviewProEnabled = enabled
+        hasActivePreviewOverride = true
         defaults.set(enabled, forKey: Self.previewProKey)
         defaults.set(override.rawValue, forKey: Self.previewOverrideKey)
         applyEntitlement(resolvedEntitlement())
+    }
+
+    func resetTestFlightPreviewOverride() {
+        guard isTestFlightPreviewAvailable else { return }
+        clearPreviewOverride()
+        applyEntitlement(resolvedEntitlement())
+    }
+
+    private func scheduleExpirationCheck(for expirationDate: Date?) {
+        expirationTask?.cancel()
+        expirationTask = nil
+        guard let expirationDate else { return }
+        // StoreKit 2 在订阅自然到期时不会向 Transaction.updates 推送事件，因此按到期时间定点主动复查。
+        let delay = max(1.0, expirationDate.timeIntervalSinceNow + 2.0)
+        guard delay < 86_400 else { return }
+        expirationTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .seconds(delay))
+            guard !Task.isCancelled else { return }
+            await self?.refreshEntitlements()
+        }
     }
 
     func loadProduct() async {
@@ -223,12 +260,21 @@ final class ProEntitlementStore {
     func refreshEntitlements() async {
         guard !hasFixedOverride else { return }
         var unlocked = false
+        var latestExpiration: Date?
+        var latestAutoRenew: Bool?
         for await result in Transaction.currentEntitlements {
             if case .verified(let transaction) = result,
                transaction.productID == Self.monthlySubscriptionProductID,
                Self.isTransactionActive(transaction) {
                 unlocked = true
-                break
+                if let exp = transaction.expirationDate,
+                   latestExpiration == nil || exp > latestExpiration! {
+                    latestExpiration = exp
+                }
+                if let subStatus = await transaction.subscriptionStatus,
+                   case .verified(let renewalInfo) = subStatus.renewalInfo {
+                    latestAutoRenew = renewalInfo.willAutoRenew
+                }
             }
         }
         if !unlocked,
@@ -237,6 +283,14 @@ final class ProEntitlementStore {
             unlocked = true
         }
         hasStoreKitEntitlement = unlocked
+        hasRealSubscription = unlocked
+        subscriptionExpirationDate = unlocked ? latestExpiration : nil
+        willAutoRenew = unlocked ? latestAutoRenew : nil
+        // 检测到真实有效订阅时自动解除旧的「强制预览 Pro」锁，避免后续沙盒到期后被旧测试开关卡死在会员态。
+        if unlocked && previewOverride == .forcePro {
+            clearPreviewOverride()
+        }
+        scheduleExpirationCheck(for: unlocked ? latestExpiration : nil)
         applyEntitlement(resolvedEntitlement())
     }
 
@@ -275,16 +329,20 @@ final class ProEntitlementStore {
                 case .verified(let transaction):
                     let active = Self.isTransactionActive(transaction)
                     hasStoreKitEntitlement = active
+                    hasRealSubscription = active
                     if active {
                         lastConfirmedPurchaseDate = Date()
-                        if previewOverride == .forceFree {
-                            previewOverride = .none
-                            defaults.set(TestFlightPreviewOverride.none.rawValue, forKey: Self.previewOverrideKey)
-                        }
+                        subscriptionExpirationDate = transaction.expirationDate
+                        // 真实订阅成功后清除所有 TestFlight 预览覆盖，确保完全跟随真实 StoreKit 到期与续费状态。
+                        clearPreviewOverride()
+                        scheduleExpirationCheck(for: transaction.expirationDate)
                     }
                     applyEntitlement(resolvedEntitlement())
                     await transaction.finish()
                     statusMessage = String(localized: "已开通爱乐之城 Pro 月度会员")
+                    Task { [weak self] in
+                        await self?.refreshEntitlements()
+                    }
                     return true
                 case .unverified:
                     statusMessage = String(localized: "购买凭证校验失败，请重试")
@@ -327,10 +385,7 @@ final class ProEntitlementStore {
         defer { isPurchasing = false }
         do {
             try await AppStore.sync()
-            if previewOverride == .forceFree {
-                previewOverride = .none
-                defaults.set(TestFlightPreviewOverride.none.rawValue, forKey: Self.previewOverrideKey)
-            }
+            clearPreviewOverride()
             await refreshEntitlements()
             statusMessage = isPro
                 ? String(localized: "已恢复爱乐之城 Pro 月度会员权限")

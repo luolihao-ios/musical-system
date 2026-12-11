@@ -49,8 +49,12 @@ struct AppShellView: View {
             cachedLyricsCount = LyricsCacheStore.shared.cachedTrackCount
         }
         .onChange(of: scenePhase) { _, phase in
-            if phase != .active { try? container.playback.persistCurrentState() }
-            else { container.nowPlayingModel.expireSleepTimer() }
+            if phase != .active {
+                try? container.playback.persistCurrentState()
+            } else {
+                container.nowPlayingModel.expireSleepTimer()
+                Task { await ProEntitlementStore.shared.refreshEntitlements() }
+            }
         }
         .onChange(of: container.nowPlayingModel.state.currentTrack?.id) { _, _ in
             PlayerInteractionDiagnostics.log("shell show reason=track-change")

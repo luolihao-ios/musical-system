@@ -154,27 +154,49 @@ struct ProPaywallView: View {
             .accessibilityIdentifier("pro.restore")
 
             if store.isTestFlightPreviewAvailable {
-                Button {
-                    let target = !store.isPro
-                    store.setTestFlightPreviewPro(target)
-                    ToastCenter.shared.show(
-                        target ? String(localized: "已切换至 TestFlight Pro 预览模式") : String(localized: "已切回免费版预览模式"),
-                        systemImage: target ? "crown.fill" : "arrow.uturn.backward.circle"
-                    )
-                    dismiss()
-                } label: {
-                    Label(
-                        store.isPro ? String(localized: "TestFlight 测试：切回免费版") : String(localized: "TestFlight 测试：立即预览 Pro 订阅版"),
-                        systemImage: store.isPro ? "arrow.uturn.backward.circle" : "sparkles"
-                    )
-                    .font(.footnote.weight(.semibold))
-                    .foregroundStyle(.secondary)
-                    .padding(.horizontal, 14)
-                    .padding(.vertical, 8)
-                    .background(.regularMaterial, in: Capsule())
+                VStack(spacing: 8) {
+                    if let sandboxNote = sandboxStatusSummary {
+                        Text(sandboxNote)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .multilineTextAlignment(.center)
+                    }
+
+                    Button {
+                        let target = !store.isPro
+                        store.setTestFlightPreviewPro(target)
+                        ToastCenter.shared.show(
+                            target ? String(localized: "已切换至 TestFlight Pro 预览模式") : String(localized: "已切回免费版预览模式"),
+                            systemImage: target ? "crown.fill" : "arrow.uturn.backward.circle"
+                        )
+                        dismiss()
+                    } label: {
+                        Label(
+                            store.isPro ? String(localized: "TestFlight 测试：切回免费版") : String(localized: "TestFlight 测试：立即预览 Pro 订阅版"),
+                            systemImage: store.isPro ? "arrow.uturn.backward.circle" : "sparkles"
+                        )
+                        .font(.footnote.weight(.semibold))
+                        .foregroundStyle(.secondary)
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 8)
+                        .background(.regularMaterial, in: Capsule())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("pro.testflight.preview")
+
+                    if store.hasActivePreviewOverride {
+                        Button {
+                            store.resetTestFlightPreviewOverride()
+                            Task { await store.refreshEntitlements() }
+                            ToastCenter.shared.show(String(localized: "已恢复跟随真实沙盒订阅状态"), systemImage: "arrow.triangle.2.circlepath")
+                        } label: {
+                            Text("恢复跟随真实沙盒订阅状态")
+                                .font(.caption.weight(.semibold))
+                                .foregroundStyle(PlayerTheme.accent)
+                        }
+                        .buttonStyle(.plain)
+                    }
                 }
-                .buttonStyle(.plain)
-                .accessibilityIdentifier("pro.testflight.preview")
             }
 
             if let message = store.statusMessage, !message.isEmpty {
@@ -224,6 +246,27 @@ struct ProPaywallView: View {
         .foregroundStyle(.secondary)
     }
 
+    private var sandboxStatusSummary: String? {
+        if store.hasActivePreviewOverride {
+            return store.isPro
+                ? String(localized: "当前为 TestFlight 强制预览 Pro（不会随沙盒到期自动降级）")
+                : String(localized: "当前为 TestFlight 强制预览免费版（已屏蔽沙盒会员）")
+        }
+        guard store.hasRealSubscription else {
+            return String(localized: "真实沙盒状态：当前无有效订阅")
+        }
+        if let exp = store.subscriptionExpirationDate {
+            let formatter = DateFormatter()
+            formatter.dateFormat = "HH:mm:ss"
+            let timeText = formatter.string(from: exp)
+            if store.willAutoRenew == false {
+                return String(format: NSLocalizedString("真实沙盒状态：已取消续费，将于 %@ 到期自动变回免费版", comment: ""), timeText)
+            }
+            return String(format: NSLocalizedString("真实沙盒状态：生效中（预计 %@ 续期，取消续费后将到期）", comment: ""), timeText)
+        }
+        return String(localized: "真实沙盒状态：有效订阅生效中")
+    }
+
     private func openManageSubscriptions() async {
         guard let windowScene = UIApplication.shared.connectedScenes
             .compactMap({ $0 as? UIWindowScene })
@@ -232,5 +275,6 @@ struct ProPaywallView: View {
             return
         }
         try? await AppStore.showManageSubscriptions(in: windowScene)
+        await store.refreshEntitlements()
     }
 }

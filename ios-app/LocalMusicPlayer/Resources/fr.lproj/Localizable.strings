@@ -507,3 +507,11 @@
 "热榜全曲" = "Top titres complets";
 "独立精选" = "Sélection indé";
 "热门精选" = "Sélection populaire";
+"恢复跟随真实沙盒订阅状态" = "Suivre l'abonnement Sandbox réel";
+"已恢复跟随真实沙盒订阅状态" = "Suit désormais l'abonnement Sandbox réel";
+"当前为 TestFlight 强制预览 Pro（不会随沙盒到期自动降级）" = "Aperçu Pro forcé TestFlight (ignore l'expiration Sandbox)";
+"当前为 TestFlight 强制预览免费版（已屏蔽沙盒会员）" = "Aperçu gratuit forcé TestFlight (masque Pro Sandbox)";
+"真实沙盒状态：当前无有效订阅" = "Statut Sandbox : Aucun abonnement actif";
+"真实沙盒状态：已取消续费，将于 %@ 到期自动变回免费版" = "Statut Sandbox : Annulé, expire vers la version gratuite à %@";
+"真实沙盒状态：生效中（预计 %@ 续期，取消续费后将到期）" = "Statut Sandbox : Actif (renouvellement vers %@ sauf annulation)";
+"真实沙盒状态：有效订阅生效中" = "Statut Sandbox : Abonnement actif";

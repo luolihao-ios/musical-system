@@ -507,3 +507,11 @@
 "热榜全曲" = "Top Full Tracks";
 "独立精选" = "Indie Picks";
 "热门精选" = "Popular Picks";
+"恢复跟随真实沙盒订阅状态" = "Follow real Sandbox subscription";
+"已恢复跟随真实沙盒订阅状态" = "Now following real Sandbox subscription";
+"当前为 TestFlight 强制预览 Pro（不会随沙盒到期自动降级）" = "TestFlight forced Pro preview (ignores Sandbox expiry)";
+"当前为 TestFlight 强制预览免费版（已屏蔽沙盒会员）" = "TestFlight forced Free preview (hides Sandbox Pro)";
+"真实沙盒状态：当前无有效订阅" = "Sandbox status: No active subscription";
+"真实沙盒状态：已取消续费，将于 %@ 到期自动变回免费版" = "Sandbox status: Cancelled, expires to Free at %@";
+"真实沙盒状态：生效中（预计 %@ 续期，取消续费后将到期）" = "Sandbox status: Active (renews around %@ unless cancelled)";
+"真实沙盒状态：有效订阅生效中" = "Sandbox status: Active subscription";
