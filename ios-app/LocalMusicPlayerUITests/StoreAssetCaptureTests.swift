@@ -28,7 +28,7 @@ final class StoreAssetCaptureTests: XCTestCase {
         app.buttons["player.detail.close"].tap()
         XCTAssertTrue(app.buttons["搜索"].firstMatch.waitForExistence(timeout: 10))
         app.buttons["搜索"].firstMatch.tap()
-        XCTAssertTrue(app.staticTexts["演示搜索结果 · 许可未知"].firstMatch.waitForExistence(timeout: 10))
+        XCTAssertTrue(app.staticTexts["海边来信"].firstMatch.waitForExistence(timeout: 10))
         save(app, name: "adaptive-04-online")
         XCUIDevice.shared.press(.home)
     }
