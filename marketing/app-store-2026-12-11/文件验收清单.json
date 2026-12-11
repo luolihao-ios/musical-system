@@ -1,0 +1,386 @@
+[
+  {
+    "locale": "zh-Hans",
+    "file": "zh-Hans/iphone-medium/01-aiyue-20261211-vinyl.png",
+    "width": 1206,
+    "height": 2622,
+    "title": "封面取色彩胶，沉浸黑胶体验",
+    "sha256": "52e45801721a83d5d95ba6ef86cd20d309d228dd9c59070a465c1f0cd5fa9ca5"
+  },
+  {
+    "locale": "zh-Hans",
+    "file": "zh-Hans/iphone-medium/02-aiyue-20261211-discovery.png",
+    "width": 1206,
+    "height": 2622,
+    "title": "焕新发现首页，好歌越听越懂你",
+    "sha256": "e065896c1ade0c4d965a2199fa970427cbc1961bdfc74c54ce0114ba54c2c3eb"
+  },
+  {
+    "locale": "zh-Hans",
+    "file": "zh-Hans/iphone-medium/03-aiyue-20261211-sources.png",
+    "width": 1206,
+    "height": 2622,
+    "title": "多源云曲库，NAS 网盘直连",
+    "sha256": "14026df40d8bea2d29d2c89a29fc1fd1ac0836a695623a8855977d09e8986957"
+  },
+  {
+    "locale": "zh-Hans",
+    "file": "zh-Hans/iphone-medium/04-aiyue-20261211-equalizer.png",
+    "width": 1206,
+    "height": 2622,
+    "title": "10 段均衡器，双语歌词随行",
+    "sha256": "f811d1a7a3b3f149aaf4ce092a788d133a5f2fc5d2a27d56ab5aa3d9dbc20af5"
+  },
+  {
+    "locale": "zh-Hans",
+    "file": "zh-Hans/iphone-duo/01-aiyue-20261211-vinyl.png",
+    "width": 1398,
+    "height": 2034,
+    "title": "封面取色彩胶，沉浸黑胶体验",
+    "sha256": "3b98afa72a1cbf6b9efc28e6237423fb8fdaabd627b176e19ad46b90e6478eaf"
+  },
+  {
+    "locale": "zh-Hans",
+    "file": "zh-Hans/iphone-duo/02-aiyue-20261211-discovery.png",
+    "width": 1398,
+    "height": 2034,
+    "title": "焕新发现首页，好歌越听越懂你",
+    "sha256": "a58eb707d88893942c36036c0efa9a99ec7c084b84af4da1f8eb65eb703887d1"
+  },
+  {
+    "locale": "zh-Hans",
+    "file": "zh-Hans/iphone-duo/03-aiyue-20261211-sources.png",
+    "width": 1398,
+    "height": 2034,
+    "title": "多源云曲库，NAS 网盘直连",
+    "sha256": "ca841de9427f95b0f586c4be91b6f91999de8be933067dbcdb764d909c6a7e9a"
+  },
+  {
+    "locale": "zh-Hans",
+    "file": "zh-Hans/iphone-duo/04-aiyue-20261211-equalizer.png",
+    "width": 1398,
+    "height": 2034,
+    "title": "10 段均衡器，双语歌词随行",
+    "sha256": "b8d8bef4e8c8be3b2ed16afd91143f514eb1ba2028bc44da6fbfc9a9b7bb79e4"
+  },
+  {
+    "locale": "zh-Hans",
+    "file": "zh-Hans/ipad-13/01-aiyue-20261211-vinyl.png",
+    "width": 2064,
+    "height": 2752,
+    "title": "封面取色彩胶，沉浸黑胶体验",
+    "sha256": "86df49156e721df1e6aca4c32d1042385753e3dda3d565a4754f4022d252c68a"
+  },
+  {
+    "locale": "zh-Hans",
+    "file": "zh-Hans/ipad-13/02-aiyue-20261211-discovery.png",
+    "width": 2064,
+    "height": 2752,
+    "title": "焕新发现首页，好歌越听越懂你",
+    "sha256": "a545501d18bf2973c5459516ffc16f388f5dd6d2d7e769535d03c1176c0bce8e"
+  },
+  {
+    "locale": "zh-Hans",
+    "file": "zh-Hans/ipad-13/03-aiyue-20261211-sources.png",
+    "width": 2064,
+    "height": 2752,
+    "title": "多源云曲库，NAS 网盘直连",
+    "sha256": "43f6ca5d23ca4b28abc2136c14cce6e6ebb8397c6dd73631e1bf2ddae4a3878c"
+  },
+  {
+    "locale": "zh-Hans",
+    "file": "zh-Hans/ipad-13/04-aiyue-20261211-equalizer.png",
+    "width": 2064,
+    "height": 2752,
+    "title": "10 段均衡器，双语歌词随行",
+    "sha256": "5021566be28c7365481817d6fd1ac285c4db029ad2c97bc2e710ac69ccd04380"
+  },
+  {
+    "locale": "zh-Hant",
+    "file": "zh-Hant/iphone-medium/01-aiyue-20261211-vinyl.png",
+    "width": 1206,
+    "height": 2622,
+    "title": "封面取色彩膠，沉浸黑膠體驗",
+    "sha256": "f1e3bdfa39f6e364e60b2e802769d51a38bb44f3cec38918b57b3f9faaded4d8"
+  },
+  {
+    "locale": "zh-Hant",
+    "file": "zh-Hant/iphone-medium/02-aiyue-20261211-discovery.png",
+    "width": 1206,
+    "height": 2622,
+    "title": "煥新探索首頁，好歌越聽越懂你",
+    "sha256": "fc9a1087a2d7b7e99340e9f4db6e67408a0b7b02b687c234f390113017363b2d"
+  },
+  {
+    "locale": "zh-Hant",
+    "file": "zh-Hant/iphone-medium/03-aiyue-20261211-sources.png",
+    "width": 1206,
+    "height": 2622,
+    "title": "多源雲端曲庫，NAS 網盤直連",
+    "sha256": "0576da492e0874c35203a402e5d351b232f2d96843969891e1ba8e1513a2b88e"
+  },
+  {
+    "locale": "zh-Hant",
+    "file": "zh-Hant/iphone-medium/04-aiyue-20261211-equalizer.png",
+    "width": 1206,
+    "height": 2622,
+    "title": "10 段等化器，雙語歌詞隨行",
+    "sha256": "6120f66c74ad6b9e92219744fc3f73f06b3b09e780c19178430e1788d8e72a5e"
+  },
+  {
+    "locale": "zh-Hant",
+    "file": "zh-Hant/iphone-duo/01-aiyue-20261211-vinyl.png",
+    "width": 1398,
+    "height": 2034,
+    "title": "封面取色彩膠，沉浸黑膠體驗",
+    "sha256": "b315dcf0fb13026fa61c587cdc6a53bca9ea9ef784ffa4f559a834da22d79afa"
+  },
+  {
+    "locale": "zh-Hant",
+    "file": "zh-Hant/iphone-duo/02-aiyue-20261211-discovery.png",
+    "width": 1398,
+    "height": 2034,
+    "title": "煥新探索首頁，好歌越聽越懂你",
+    "sha256": "1ca7b5985f61059af3d434b9955b1beab2801a38bbc126c51c8724df731def04"
+  },
+  {
+    "locale": "zh-Hant",
+    "file": "zh-Hant/iphone-duo/03-aiyue-20261211-sources.png",
+    "width": 1398,
+    "height": 2034,
+    "title": "多源雲端曲庫，NAS 網盤直連",
+    "sha256": "1a6d5aa789ac43f6830bc2a783331fb7181903a54897b7405ff7f0f2acfc05d8"
+  },
+  {
+    "locale": "zh-Hant",
+    "file": "zh-Hant/iphone-duo/04-aiyue-20261211-equalizer.png",
+    "width": 1398,
+    "height": 2034,
+    "title": "10 段等化器，雙語歌詞隨行",
+    "sha256": "d441679ccba35b3cacb8ca106f6c34c47b7df2818b91740dd5689954d8962a72"
+  },
+  {
+    "locale": "zh-Hant",
+    "file": "zh-Hant/ipad-13/01-aiyue-20261211-vinyl.png",
+    "width": 2064,
+    "height": 2752,
+    "title": "封面取色彩膠，沉浸黑膠體驗",
+    "sha256": "846b0aaa6c1aceb8620733e59ee5533e473c7d3037598d3f938ce2e922ca5c8e"
+  },
+  {
+    "locale": "zh-Hant",
+    "file": "zh-Hant/ipad-13/02-aiyue-20261211-discovery.png",
+    "width": 2064,
+    "height": 2752,
+    "title": "煥新探索首頁，好歌越聽越懂你",
+    "sha256": "81bad4cbf52578ed9526cfd4516914cb4113a4ed97ae3ee58d7b397b40b767e9"
+  },
+  {
+    "locale": "zh-Hant",
+    "file": "zh-Hant/ipad-13/03-aiyue-20261211-sources.png",
+    "width": 2064,
+    "height": 2752,
+    "title": "多源雲端曲庫，NAS 網盤直連",
+    "sha256": "54f0b0ff5ef06c55512a27c0a6a51379d866afa1df044b0b75d7321acd4b61ac"
+  },
+  {
+    "locale": "zh-Hant",
+    "file": "zh-Hant/ipad-13/04-aiyue-20261211-equalizer.png",
+    "width": 2064,
+    "height": 2752,
+    "title": "10 段等化器，雙語歌詞隨行",
+    "sha256": "5833d61c4763a9a07144c7bb44cf170b8c1df883a3d457f36b3e780200fd303d"
+  },
+  {
+    "locale": "en-US",
+    "file": "en-US/iphone-medium/01-aiyue-20261211-vinyl.png",
+    "width": 1206,
+    "height": 2622,
+    "title": "Cover-Tinted Vinyl, Alive in Motion",
+    "sha256": "75bfe3b050c3d1897efa632f9ec9fc8763339aab4f15b06938cae4c7402fcf72"
+  },
+  {
+    "locale": "en-US",
+    "file": "en-US/iphone-medium/02-aiyue-20261211-discovery.png",
+    "width": 1206,
+    "height": 2622,
+    "title": "Curated Discovery & Live Global Radio",
+    "sha256": "e758a2b8de1098b455e2d5d1eb6c0e219929424daed6631699ef9a5c72c36ed3"
+  },
+  {
+    "locale": "en-US",
+    "file": "en-US/iphone-medium/03-aiyue-20261211-sources.png",
+    "width": 1206,
+    "height": 2622,
+    "title": "All Your NAS & Cloud Libraries Unified",
+    "sha256": "ef67426b43653d6fa58674bd2c8396c46ea50d6c9b0e8503f2f3f8caf12dbe6a"
+  },
+  {
+    "locale": "en-US",
+    "file": "en-US/iphone-medium/04-aiyue-20261211-equalizer.png",
+    "width": 1206,
+    "height": 2622,
+    "title": "Pro 10-Band EQ & Synced Lyrics",
+    "sha256": "c44207a44aacb5dcf7fa09ff31018ed8ef2933240d8f466c3a45a9fa7f6a0469"
+  },
+  {
+    "locale": "en-US",
+    "file": "en-US/iphone-duo/01-aiyue-20261211-vinyl.png",
+    "width": 1398,
+    "height": 2034,
+    "title": "Cover-Tinted Vinyl, Alive in Motion",
+    "sha256": "2ec6765ed0e93827e58a9a53973483cd523b763c8e31d53a6681f36d1cc00455"
+  },
+  {
+    "locale": "en-US",
+    "file": "en-US/iphone-duo/02-aiyue-20261211-discovery.png",
+    "width": 1398,
+    "height": 2034,
+    "title": "Curated Discovery & Live Global Radio",
+    "sha256": "ab132d649a46312f5e8a9f34421dc609f0f1c44d910d88d497112bb93c779571"
+  },
+  {
+    "locale": "en-US",
+    "file": "en-US/iphone-duo/03-aiyue-20261211-sources.png",
+    "width": 1398,
+    "height": 2034,
+    "title": "All Your NAS & Cloud Libraries Unified",
+    "sha256": "0df6aa1223c7ca4e5ed185760880d588cf0840a7644fef3014866fc96492cf15"
+  },
+  {
+    "locale": "en-US",
+    "file": "en-US/iphone-duo/04-aiyue-20261211-equalizer.png",
+    "width": 1398,
+    "height": 2034,
+    "title": "Pro 10-Band EQ & Synced Lyrics",
+    "sha256": "765a4b2051b28f5144045af2dd5ccac3f01b54dcb87f54362d1617bf382af887"
+  },
+  {
+    "locale": "en-US",
+    "file": "en-US/ipad-13/01-aiyue-20261211-vinyl.png",
+    "width": 2064,
+    "height": 2752,
+    "title": "Cover-Tinted Vinyl, Alive in Motion",
+    "sha256": "6fcd870c8e3250a14739c44144c3622040596dded0d0e9b85d274f920c6a9655"
+  },
+  {
+    "locale": "en-US",
+    "file": "en-US/ipad-13/02-aiyue-20261211-discovery.png",
+    "width": 2064,
+    "height": 2752,
+    "title": "Curated Discovery & Live Global Radio",
+    "sha256": "650755cd23b542601e4762e9669f701e5ae4037f314d61b47fe1a46204e7e999"
+  },
+  {
+    "locale": "en-US",
+    "file": "en-US/ipad-13/03-aiyue-20261211-sources.png",
+    "width": 2064,
+    "height": 2752,
+    "title": "All Your NAS & Cloud Libraries Unified",
+    "sha256": "518553ff0949898c5941f2977945af82b576a98fd1c2769802bdaedb4626d1d4"
+  },
+  {
+    "locale": "en-US",
+    "file": "en-US/ipad-13/04-aiyue-20261211-equalizer.png",
+    "width": 2064,
+    "height": 2752,
+    "title": "Pro 10-Band EQ & Synced Lyrics",
+    "sha256": "ae167a913452ea2650f22596150bb7df45406e9ac3c7b64ee5ef641b429262a5"
+  },
+  {
+    "locale": "fr-FR",
+    "file": "fr-FR/iphone-medium/01-aiyue-20261211-vinyl.png",
+    "width": 1206,
+    "height": 2622,
+    "title": "Vinyle Teinté par Vos Pochettes",
+    "sha256": "9124270b575b2f175951b71a67fe9590b146877cdadb2f03285b90746925556f"
+  },
+  {
+    "locale": "fr-FR",
+    "file": "fr-FR/iphone-medium/02-aiyue-20261211-discovery.png",
+    "width": 1206,
+    "height": 2622,
+    "title": "Découverte Sur Mesure & Radios Live",
+    "sha256": "9221a321e38b3bda9bf4d9b23b4dd11148edcd55ad5ef4b603860e448fb93e90"
+  },
+  {
+    "locale": "fr-FR",
+    "file": "fr-FR/iphone-medium/03-aiyue-20261211-sources.png",
+    "width": 1206,
+    "height": 2622,
+    "title": "Vos Serveurs NAS & Clouds Réunis",
+    "sha256": "7548534e863b3079ece8394081d6cf75ed5451285df6e15bee71548465b71f75"
+  },
+  {
+    "locale": "fr-FR",
+    "file": "fr-FR/iphone-medium/04-aiyue-20261211-equalizer.png",
+    "width": 1206,
+    "height": 2622,
+    "title": "Égaliseur 10 Bandes & Paroles Live",
+    "sha256": "028cb4849589bd706b0ebc3796c25bca7650a9537ce385e6646e809ca0844fcb"
+  },
+  {
+    "locale": "fr-FR",
+    "file": "fr-FR/iphone-duo/01-aiyue-20261211-vinyl.png",
+    "width": 1398,
+    "height": 2034,
+    "title": "Vinyle Teinté par Vos Pochettes",
+    "sha256": "f273cc86532dc41f30069a732ceb4971ad1c291f7ef4e9a0ab2401ec4cfde7a3"
+  },
+  {
+    "locale": "fr-FR",
+    "file": "fr-FR/iphone-duo/02-aiyue-20261211-discovery.png",
+    "width": 1398,
+    "height": 2034,
+    "title": "Découverte Sur Mesure & Radios Live",
+    "sha256": "83ca263f26a9089158bcd1e4525302d7dda731eead6b55f138150a9b74be7c6b"
+  },
+  {
+    "locale": "fr-FR",
+    "file": "fr-FR/iphone-duo/03-aiyue-20261211-sources.png",
+    "width": 1398,
+    "height": 2034,
+    "title": "Vos Serveurs NAS & Clouds Réunis",
+    "sha256": "1075c49c12524032aedc9e17099a206532a17e8b9c3668c0e181cf25f06791d0"
+  },
+  {
+    "locale": "fr-FR",
+    "file": "fr-FR/iphone-duo/04-aiyue-20261211-equalizer.png",
+    "width": 1398,
+    "height": 2034,
+    "title": "Égaliseur 10 Bandes & Paroles Live",
+    "sha256": "b211469a77cb8702566c879f52c24784d137b8073b8c5d135fe23dfe90fba996"
+  },
+  {
+    "locale": "fr-FR",
+    "file": "fr-FR/ipad-13/01-aiyue-20261211-vinyl.png",
+    "width": 2064,
+    "height": 2752,
+    "title": "Vinyle Teinté par Vos Pochettes",
+    "sha256": "5df4090859c0f876ae6701bfeb975dfbcb7afd72b5507c749b8360d386d5343e"
+  },
+  {
+    "locale": "fr-FR",
+    "file": "fr-FR/ipad-13/02-aiyue-20261211-discovery.png",
+    "width": 2064,
+    "height": 2752,
+    "title": "Découverte Sur Mesure & Radios Live",
+    "sha256": "367c6c7fc5b689d90ca9decdf92efc81a3f31f7ab98cb214c519f7008e95b1f1"
+  },
+  {
+    "locale": "fr-FR",
+    "file": "fr-FR/ipad-13/03-aiyue-20261211-sources.png",
+    "width": 2064,
+    "height": 2752,
+    "title": "Vos Serveurs NAS & Clouds Réunis",
+    "sha256": "b9427905e86d23383ee0e4dde1ff58eb60b582a992f2e147656f963099179bc3"
+  },
+  {
+    "locale": "fr-FR",
+    "file": "fr-FR/ipad-13/04-aiyue-20261211-equalizer.png",
+    "width": 2064,
+    "height": 2752,
+    "title": "Égaliseur 10 Bandes & Paroles Live",
+    "sha256": "4be3ca0cf880c81c269d0d2e877931a2937f2e94377918545f261823c4ccfd1a"
+  }
+]
