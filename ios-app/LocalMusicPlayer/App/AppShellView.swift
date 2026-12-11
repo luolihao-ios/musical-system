@@ -47,6 +47,7 @@ struct AppShellView: View {
             ProEntitlementStore.shared.start()
             MusicSourceStore.shared.syncStreamAuthHeaders()
             cachedLyricsCount = LyricsCacheStore.shared.cachedTrackCount
+            AppReviewPromptManager.shared.recordAppLaunch()
         }
         .onChange(of: scenePhase) { _, phase in
             if phase != .active {
@@ -54,16 +55,36 @@ struct AppShellView: View {
             } else {
                 container.nowPlayingModel.expireSleepTimer()
                 Task { await ProEntitlementStore.shared.refreshEntitlements() }
+                AppReviewPromptManager.shared.schedulePromptIfEligible(
+                    delaySeconds: 1.8,
+                    canPresent: { !showPaywall && !showEqualizer }
+                )
             }
         }
-        .onChange(of: container.nowPlayingModel.state.currentTrack?.id) { _, _ in
+        .onChange(of: container.nowPlayingModel.state.currentTrack?.id) { _, newTrackID in
             PlayerInteractionDiagnostics.log("shell show reason=track-change")
+            AppReviewPromptManager.shared.recordTrackPlayed(trackID: newTrackID)
+            AppReviewPromptManager.shared.schedulePromptIfEligible(
+                delaySeconds: 2.0,
+                canPresent: { !showPaywall && !showEqualizer }
+            )
+        }
+        .onChange(of: selectedTab) { _, _ in
+            AppReviewPromptManager.shared.schedulePromptIfEligible(
+                delaySeconds: 1.2,
+                canPresent: { !showPaywall && !showEqualizer }
+            )
         }
         .onReceive(NotificationCenter.default.publisher(for: .showMiniPlayer)) { _ in
             PlayerInteractionDiagnostics.log("shell show reason=notification")
         }
         .onReceive(NotificationCenter.default.publisher(for: .libraryFavoritesChanged)) { _ in
             try? container.libraryModel.reload()
+            AppReviewPromptManager.shared.schedulePromptIfEligible(
+                delaySeconds: 1.2,
+                isFavoriteMoment: true,
+                canPresent: { !showPaywall && !showEqualizer }
+            )
         }
         .onReceive(NotificationCenter.default.publisher(for: .proEntitlementChanged)) { _ in
             Task { await discovery.reloadForSubscriptionChange() }
@@ -263,7 +284,7 @@ struct AppShellView: View {
                 }
                 .foregroundStyle(Color.primary)
                 Button("去 App Store 评分") {
-                    SKStoreReviewController.requestReview()
+                    UIApplication.shared.open(AppReviewPromptManager.appStoreWriteReviewURL)
                 }
             }
         }

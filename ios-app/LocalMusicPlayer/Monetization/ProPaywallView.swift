@@ -264,7 +264,9 @@ struct ProPaywallView: View {
         }
         if let exp = store.subscriptionExpirationDate {
             let formatter = DateFormatter()
-            formatter.dateFormat = "HH:mm:ss"
+            formatter.locale = Locale.current
+            formatter.timeZone = TimeZone.current
+            formatter.dateFormat = "MM-dd HH:mm:ss"
             let timeText = formatter.string(from: exp)
             if store.willAutoRenew == false {
                 return String(format: NSLocalizedString("真实沙盒状态：已取消续费，将于 %@ 到期自动变回免费版", comment: ""), timeText)
