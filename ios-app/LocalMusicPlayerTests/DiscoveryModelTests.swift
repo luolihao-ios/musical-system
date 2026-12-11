@@ -97,7 +97,7 @@ final class DiscoveryModelTests: XCTestCase {
             artist: "Singer",
             album: "Real Album",
             duration: 180,
-            sourceKind: .localFile,
+            sourceKind: .importedFile,
             sourceReference: "/tmp/a.mp3"
         )
         XCTAssertEqual(local.displayAlbum, "Real Album")
