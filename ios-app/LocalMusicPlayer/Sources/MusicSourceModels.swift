@@ -5,6 +5,7 @@ import Security
 enum MusicSourceSection: String, CaseIterable, Sendable {
     case musicServers
     case cloudDrives
+    case streaming
 }
 
 enum MusicSourceProtocol: String, Codable, Hashable, Sendable {
@@ -17,13 +18,33 @@ enum MusicSourceProtocol: String, Codable, Hashable, Sendable {
 }
 
 enum MusicSourceKind: String, CaseIterable, Identifiable, Codable, Sendable {
+    // NAS 与自建音乐服务器
     case navidrome
     case subsonic
+    case airsonic
+    case jellyfin
     case emby
     case fnos
-    case jellyfin
-    case appleMusic
+    case synology
+    case zspace
+    case ugreen
+    case qnap
+
+    // 网盘与 WebDAV（按具体服务独立列出）
+    case alist
+    case jianguoyun
+    case pan123
+    case pikpak
+    case nextcloud
+    case owncloud
+    case infinicloud
+    case koofr
     case webdav
+
+    // 官方曲库
+    case appleMusic
+
+    // 保留旧枚举值以兼容历史持久化数据，不在界面展示
     case googleDrive
 
     var id: String { rawValue }
@@ -34,10 +55,12 @@ enum MusicSourceKind: String, CaseIterable, Identifiable, Codable, Sendable {
 
     var section: MusicSourceSection {
         switch self {
-        case .navidrome, .subsonic, .emby, .fnos, .jellyfin, .appleMusic:
+        case .navidrome, .subsonic, .airsonic, .jellyfin, .emby, .fnos, .synology, .zspace, .ugreen, .qnap:
             return .musicServers
-        case .webdav, .googleDrive:
+        case .alist, .jianguoyun, .pan123, .pikpak, .nextcloud, .owncloud, .infinicloud, .koofr, .webdav, .googleDrive:
             return .cloudDrives
+        case .appleMusic:
+            return .streaming
         }
     }
 
@@ -45,11 +68,24 @@ enum MusicSourceKind: String, CaseIterable, Identifiable, Codable, Sendable {
         switch self {
         case .navidrome: return "Navidrome"
         case .subsonic: return "Subsonic"
+        case .airsonic: return "Airsonic"
+        case .jellyfin: return "Jellyfin"
         case .emby: return "Emby"
         case .fnos: return String(localized: "飞牛")
-        case .jellyfin: return "Jellyfin"
+        case .synology: return String(localized: "群晖")
+        case .zspace: return String(localized: "极空间")
+        case .ugreen: return String(localized: "绿联 NAS")
+        case .qnap: return String(localized: "威联通")
+        case .alist: return "AList"
+        case .jianguoyun: return String(localized: "坚果云")
+        case .pan123: return String(localized: "123 云盘")
+        case .pikpak: return "PikPak"
+        case .nextcloud: return "Nextcloud"
+        case .owncloud: return "ownCloud"
+        case .infinicloud: return "InfiniCLOUD"
+        case .koofr: return "Koofr"
+        case .webdav: return String(localized: "通用 WebDAV")
         case .appleMusic: return "Apple Music"
-        case .webdav: return "WebDAV / AList"
         case .googleDrive: return "Google Drive"
         }
     }
@@ -58,11 +94,24 @@ enum MusicSourceKind: String, CaseIterable, Identifiable, Codable, Sendable {
         switch self {
         case .navidrome: return "house"
         case .subsonic: return "server.rack"
+        case .airsonic: return "dot.radiowaves.left.and.right"
+        case .jellyfin: return "play.rectangle.on.rectangle"
         case .emby: return "play.square.stack"
         case .fnos: return "externaldrive.connected.to.line.below"
-        case .jellyfin: return "play.rectangle.on.rectangle"
+        case .synology: return "internaldrive"
+        case .zspace: return "cube.box"
+        case .ugreen: return "externaldrive.badge.wifi"
+        case .qnap: return "opticaldiscdrive"
+        case .alist: return "square.stack.3d.up"
+        case .jianguoyun: return "cloud"
+        case .pan123: return "icloud"
+        case .pikpak: return "bolt.horizontal.icloud"
+        case .nextcloud: return "cloud.fill"
+        case .owncloud: return "externaldrive.fill.badge.icloud"
+        case .infinicloud: return "infinity.circle"
+        case .koofr: return "folder.badge.person.crop"
+        case .webdav: return "globe"
         case .appleMusic: return "music.note"
-        case .webdav: return "externaldrive.connected.to.line.below"
         case .googleDrive: return "triangle.fill"
         }
     }
@@ -71,8 +120,19 @@ enum MusicSourceKind: String, CaseIterable, Identifiable, Codable, Sendable {
         switch self {
         case .appleMusic, .googleDrive:
             return String(localized: "未连接")
-        case .navidrome, .subsonic, .emby, .fnos, .jellyfin, .webdav:
+        default:
             return String(localized: "未启用")
+        }
+    }
+
+    /// 具备官方固定 WebDAV 入口的服务在首次配置时自动预填地址，只需填账号密码。
+    var defaultServerURL: String? {
+        switch self {
+        case .jianguoyun: return "https://dav.jianguoyun.com/dav/"
+        case .pan123: return "https://webdav.123pan.cn/webdav"
+        case .pikpak: return "https://dav.mypikpak.com"
+        case .koofr: return "https://app.koofr.net/dav/Koofr"
+        default: return nil
         }
     }
 
@@ -80,10 +140,23 @@ enum MusicSourceKind: String, CaseIterable, Identifiable, Codable, Sendable {
         switch self {
         case .navidrome: return "http://192.168.1.10:4533"
         case .subsonic: return "https://music.example.com:4040"
+        case .airsonic: return "https://music.example.com:4040"
         case .emby: return "http://192.168.1.10:8096"
-        case .fnos: return "http://192.168.1.10:5666/dav"
         case .jellyfin: return "http://192.168.1.10:8096"
-        case .webdav: return "http://192.168.1.10:5244/dav"
+        case .fnos: return "http://192.168.1.10:5666/dav"
+        case .synology: return "https://nas.example.com:5006"
+        case .zspace: return "http://192.168.1.10:5055"
+        case .ugreen: return "http://192.168.1.10:5005"
+        case .qnap: return "https://nas.example.com:5001"
+        case .alist: return "http://192.168.1.10:5244/dav"
+        case .jianguoyun: return "https://dav.jianguoyun.com/dav/"
+        case .pan123: return "https://webdav.123pan.cn/webdav"
+        case .pikpak: return "https://dav.mypikpak.com"
+        case .nextcloud: return "https://cloud.example.com/remote.php/dav/files/user/"
+        case .owncloud: return "https://cloud.example.com/remote.php/dav/files/user/"
+        case .infinicloud: return "https://your-host.teracloud.jp/dav/"
+        case .koofr: return "https://app.koofr.net/dav/Koofr"
+        case .webdav: return "https://dav.example.com/music"
         case .googleDrive: return "https://www.googleapis.com/drive/v3"
         case .appleMusic: return ""
         }
@@ -91,10 +164,12 @@ enum MusicSourceKind: String, CaseIterable, Identifiable, Codable, Sendable {
 
     var defaultProtocol: MusicSourceProtocol {
         switch self {
-        case .navidrome, .subsonic: return .subsonic
+        case .navidrome, .subsonic, .airsonic: return .subsonic
         case .emby: return .emby
         case .jellyfin: return .jellyfin
-        case .fnos, .webdav: return .webdav
+        case .fnos, .synology, .zspace, .ugreen, .qnap,
+             .alist, .jianguoyun, .pan123, .pikpak, .nextcloud, .owncloud, .infinicloud, .koofr, .webdav:
+            return .webdav
         case .googleDrive: return .googleDrive
         case .appleMusic: return .appleMusic
         }

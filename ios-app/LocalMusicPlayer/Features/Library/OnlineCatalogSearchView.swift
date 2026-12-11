@@ -19,7 +19,6 @@ struct OnlineCatalogSearchView: View {
     @State private var searchTask: Task<Void, Never>?
     @State private var message = ""
     @State private var searchGeneration = UUID()
-    @State private var selectedSource: String = "all"
     @Bindable private var proStore: ProEntitlementStore = .shared
     @FocusState private var isSearchFocused: Bool
     @State private var didAutoFocus = false
@@ -39,41 +38,14 @@ struct OnlineCatalogSearchView: View {
         return ["piano", "jazz", "acoustic", "electronic"]
     }
 
-    private var availableSources: [String] {
-        var seen = Set<String>()
-        var list: [String] = []
-        for track in results {
-            let group = sourceGroup(for: track)
-            if !group.isEmpty, seen.insert(group).inserted {
-                list.append(group)
-            }
-        }
-        return list
-    }
-
+    /// 仅列出具备有效可播放音源的曲目，过滤无试听/不可播的纯曲目信息。
     private var playableResults: [CatalogTrack] {
-        filteredResults.filter { $0.previewURL != nil }
-    }
-
-    private var filteredResults: [CatalogTrack] {
-        switch selectedSource {
-        case "all":
-            return results
-        case "playable":
-            return results.filter { $0.previewURL != nil }
-        default:
-            return results.filter { sourceGroup(for: $0) == selectedSource }
-        }
+        results.filter { $0.previewURL != nil }
     }
 
     private var isShowingSuggestions: Bool {
         let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
         return !trimmed.isEmpty && submittedQuery != trimmed && !loading
-    }
-
-    private func sourceGroup(for track: CatalogTrack) -> String {
-        if track.provider.hasPrefix("iTunes") { return "iTunes" }
-        return track.provider
     }
 
     var body: some View {
@@ -92,11 +64,6 @@ struct OnlineCatalogSearchView: View {
                 .padding(.horizontal, 16)
                 .padding(.top, 8)
                 .padding(.bottom, 10)
-
-            if availableSources.count > 1 && !isShowingSuggestions {
-                sourceFilterBar
-                    .padding(.bottom, 8)
-            }
 
             List {
                 if query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && results.isEmpty {
@@ -176,22 +143,13 @@ struct OnlineCatalogSearchView: View {
                     .listRowBackground(Color.clear)
                 }
 
-                if !isShowingSuggestions && submittedQuery != nil && !loading && filteredResults.isEmpty {
+                if !isShowingSuggestions && submittedQuery != nil && !loading && playableResults.isEmpty {
                     Text(searchFailed ? LocalizedStringKey("在线搜索暂不可用，请重试") : LocalizedStringKey("暂无在线搜索结果"))
                         .foregroundStyle(.secondary)
-                } else if !isShowingSuggestions && !loading && !filteredResults.isEmpty && filteredResults.allSatisfy({ $0.previewURL == nil }) {
-                    Text("找到曲目信息，暂无可试听音源").foregroundStyle(.secondary)
-                }
-
-                if !isShowingSuggestions && !loading && !filteredResults.isEmpty && proStore.isPro && filteredResults.allSatisfy({ $0.previewURL == nil || $0.isShortPreview }) {
-                    Text("部分版权曲目仅提供官方试听，可在底部「源」挂载个人 NAS / 网盘或 Apple Music 畅听全曲")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .listRowBackground(Color.clear)
                 }
 
                 if !isShowingSuggestions {
-                    ForEach(filteredResults) { track in
+                    ForEach(playableResults) { track in
                         HStack(alignment: .center, spacing: 10) {
                             metadata(track)
                                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -287,44 +245,6 @@ struct OnlineCatalogSearchView: View {
         }
     }
 
-    private var sourceFilterBar: some View {
-        ScrollView(.horizontal) {
-            HStack(spacing: 8) {
-                filterChip(id: "all", title: String(localized: "全部"))
-                if results.contains(where: { $0.previewURL != nil }) {
-                    filterChip(
-                        id: "playable",
-                        title: proStore.isPro ? String(localized: "可完整播放") : String(localized: "可试听")
-                    )
-                }
-                ForEach(availableSources, id: \.self) { source in
-                    filterChip(id: source, title: source)
-                }
-            }
-            .padding(.horizontal, 16)
-        }
-        .scrollIndicators(.hidden)
-    }
-
-    private func filterChip(id: String, title: String) -> some View {
-        let active = selectedSource == id
-        return Button {
-            dismissKeyboard()
-            selectedSource = id
-        } label: {
-            Text(title)
-                .font(.caption.weight(.semibold))
-                .foregroundStyle(active ? .white : .primary)
-                .padding(.horizontal, 12)
-                .padding(.vertical, 6)
-                .background(
-                    active ? AnyShapeStyle(PlayerTheme.accent) : AnyShapeStyle(.regularMaterial),
-                    in: Capsule()
-                )
-        }
-        .buttonStyle(.plain)
-    }
-
     private func playOnline(_ track: CatalogTrack) {
         guard track.previewURL != nil else { return }
         dismissKeyboard()
@@ -361,10 +281,7 @@ struct OnlineCatalogSearchView: View {
                             .background(PlayerTheme.accent.opacity(0.12), in: Capsule())
                     }
                 }
-                Text(track.artist).font(.caption).foregroundStyle(.secondary)
-                Text([track.provider, track.previewURL == nil && !track.allowsDownload ? String(localized: "仅曲目信息") : track.license.displayName]
-                    .filter { !$0.isEmpty }.joined(separator: " · "))
-                    .font(.caption2).foregroundStyle(.secondary).lineLimit(2)
+                Text(track.artist).font(.caption).foregroundStyle(.secondary).lineLimit(1)
                 if case .failed(let reason) = model.catalogDownloads[track.id] {
                     Text(String(format: NSLocalizedString("下载失败：%@", comment: ""), reason)).font(.caption2).foregroundStyle(.red).lineLimit(2)
                 }
@@ -426,7 +343,6 @@ struct OnlineCatalogSearchView: View {
         submittedQuery = nil
         loading = false
         searchFailed = false
-        selectedSource = "all"
         results = []
     }
 
@@ -465,9 +381,6 @@ struct OnlineCatalogSearchView: View {
                 onlineTracks = try await OnlineCatalog.shared.search(query: keyword, isPro: isPro, onUpdate: { visible in
                     guard searchGeneration == generation, !Task.isCancelled else { return }
                     results = visible
-                    if selectedSource == "all", visible.contains(where: { $0.previewURL != nil }) {
-                        selectedSource = "playable"
-                    }
                 })
             } catch {
                 onlineError = error
@@ -479,9 +392,6 @@ struct OnlineCatalogSearchView: View {
                 searchFailed = true
             } else {
                 results = combined
-                if selectedSource == "all", combined.contains(where: { $0.previewURL != nil }) {
-                    selectedSource = "playable"
-                }
             }
         }
     }

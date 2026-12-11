@@ -95,7 +95,13 @@ struct SourceConfigSheet: View {
 
     private func loadExisting() {
         let existing = store.config(for: kind)
-        serverURL = prefilledURL ?? existing.serverURL
+        if let prefilledURL, !prefilledURL.isEmpty {
+            serverURL = prefilledURL
+        } else if !existing.serverURL.isEmpty {
+            serverURL = existing.serverURL
+        } else {
+            serverURL = kind.defaultServerURL ?? ""
+        }
         username = existing.username
         password = existing.password
     }

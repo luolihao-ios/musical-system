@@ -25,7 +25,7 @@ struct ImportMenu: View {
             Button {
                 openURL(CompanionTransferApp.storeURL)
             } label: {
-                Label("使用爱乐互传导入", systemImage: "arrow.left.arrow.right.circle")
+                Label("使用 iYue file transfer 导入", systemImage: "arrow.left.arrow.right.circle")
             }
             .accessibilityIdentifier("import.transferApp")
         } label: {

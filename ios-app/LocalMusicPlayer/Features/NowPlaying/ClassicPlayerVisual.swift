@@ -193,7 +193,7 @@ struct ClassicPlayerVisual: View {
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
-                    if let album = model.state.currentTrack?.album, !album.isEmpty {
+                    if let album = model.state.currentTrack?.displayAlbum, !album.isEmpty {
                         Text(album)
                             .font(.caption)
                             .foregroundStyle(.secondary)

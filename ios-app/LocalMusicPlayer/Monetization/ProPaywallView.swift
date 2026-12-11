@@ -29,8 +29,12 @@ struct ProPaywallView: View {
                 }
             }
             .task {
-                await store.loadProduct()
-                await store.refreshEntitlements()
+                if store.product == nil {
+                    await store.loadProduct()
+                }
+                if !store.isPurchasing {
+                    await store.refreshEntitlements()
+                }
             }
         }
     }
@@ -48,7 +52,7 @@ struct ProPaywallView: View {
             }
             Text("订阅 Pro，畅听完整无损曲库与云端音乐源")
                 .font(.title2.bold())
-            Text("解锁全曲无损播放、Audius 免费全曲、Radio Browser 实时电台、WebDAV / NAS 网盘曲库、Apple MusicKit、10 段均衡器与磁带机皮肤。")
+            Text("解锁全曲无损播放、全球实时电台、网盘与 NAS 云曲库、Apple Music、10 段均衡器与磁带机皮肤。")
                 .font(.subheadline)
                 .foregroundStyle(.secondary)
         }

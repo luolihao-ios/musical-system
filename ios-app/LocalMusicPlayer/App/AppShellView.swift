@@ -61,6 +61,9 @@ struct AppShellView: View {
         .onReceive(NotificationCenter.default.publisher(for: .libraryFavoritesChanged)) { _ in
             try? container.libraryModel.reload()
         }
+        .onReceive(NotificationCenter.default.publisher(for: .proEntitlementChanged)) { _ in
+            Task { await discovery.reloadForSubscriptionChange() }
+        }
         .sheet(isPresented: $showPaywall) {
             ProPaywallView()
         }
@@ -86,7 +89,7 @@ struct AppShellView: View {
                     Text(isPro ? String(localized: "爱乐之城 Pro · 月度会员已生效") : String(localized: "升级爱乐之城 Pro · $9.9/月"))
                         .font(.headline)
                         .foregroundStyle(.primary)
-                    Text(isPro ? String(localized: "全曲无损曲库、网盘 NAS 源及全部高级功能已解锁") : String(localized: "畅听完整无损曲库、Audius、实时电台、网盘 NAS 源与均衡器"))
+                    Text(isPro ? String(localized: "全曲无损曲库、网盘 NAS 源及全部高级功能已解锁") : String(localized: "畅听完整无损曲库、全球实时电台、网盘 NAS 源与均衡器"))
                         .font(.caption)
                         .foregroundStyle(.secondary)
                         .lineLimit(2)

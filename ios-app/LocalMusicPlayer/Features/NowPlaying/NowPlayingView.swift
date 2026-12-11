@@ -675,7 +675,7 @@ struct NowPlayingView: View {
                     .font(.subheadline.weight(.bold))
                     .foregroundStyle(foreground)
                     .lineLimit(1)
-                let meta = [track.artist, track.album]
+                let meta = [track.artist, track.displayAlbum]
                     .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
                     .filter { !$0.isEmpty }
                     .joined(separator: " · ")

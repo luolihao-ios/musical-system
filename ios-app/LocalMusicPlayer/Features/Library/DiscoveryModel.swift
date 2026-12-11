@@ -108,23 +108,24 @@ final class DiscoveryModel {
     private(set) var isLoading = false
     private(set) var isUnavailable = false
     private var didLoad = false
+    private var loadedTierIsPro: Bool?
+    private var loadGeneration = UUID()
+    private var activeRefreshTask: Task<Void, Never>?
     private let market: DiscoveryMarket
     private let defaults: UserDefaults
     private let loader: Loader
     private let feedLoader: (@Sendable (DiscoveryMarket) async -> DiscoveryFeed)?
     private let isFixture: Bool
-    private static func makeFeedCacheKey(market: DiscoveryMarket) -> String {
-        let tier = ProEntitlementStore.cachedIsPro ? "pro" : "free"
+    private static func makeFeedCacheKey(market: DiscoveryMarket, isPro: Bool = ProEntitlementStore.cachedIsPro) -> String {
+        let tier = isPro ? "pro" : "free"
         let localeTag = market.prefersChineseBaseline ? "zh-\(market.region)" : market.region
         return "discovery.feed.v5.\(tier).\(localeTag)"
     }
-    private static func makeRecsCacheKey(market: DiscoveryMarket) -> String {
-        let tier = ProEntitlementStore.cachedIsPro ? "pro" : "free"
+    private static func makeRecsCacheKey(market: DiscoveryMarket, isPro: Bool = ProEntitlementStore.cachedIsPro) -> String {
+        let tier = isPro ? "pro" : "free"
         let localeTag = market.prefersChineseBaseline ? "zh-\(market.region)" : market.region
         return "discovery.recommendations.v3.\(tier).\(localeTag)"
     }
-    private var feedCacheKey: String { Self.makeFeedCacheKey(market: market) }
-    private var cacheKey: String { Self.makeRecsCacheKey(market: market) }
 
     init(
         market: DiscoveryMarket = .init(locale: .current),
@@ -138,14 +139,15 @@ final class DiscoveryModel {
         self.loader = loader
         self.feedLoader = feedLoader
         isFixture = fixtureTracks != nil
+        let initialIsPro = ProEntitlementStore.shared.isPro
         if let fixtureTracks {
             tracks = fixtureTracks
         } else if feedLoader != nil,
-                  let data = defaults.data(forKey: Self.makeFeedCacheKey(market: market)),
+                  let data = defaults.data(forKey: Self.makeFeedCacheKey(market: market, isPro: initialIsPro)),
                   let cached = try? JSONDecoder().decode(DiscoveryFeed.self, from: data).filtered() {
             tracks = cached.recommendations
             shelves = cached.shelves
-        } else if let data = defaults.data(forKey: Self.makeRecsCacheKey(market: market)),
+        } else if let data = defaults.data(forKey: Self.makeRecsCacheKey(market: market, isPro: initialIsPro)),
                   let cached = try? JSONDecoder().decode([CatalogTrack].self, from: data) {
             tracks = Self.playableTracks(cached)
         } else {
@@ -167,48 +169,88 @@ final class DiscoveryModel {
     }
 
     func loadIfNeeded() async {
-        guard !didLoad else { return }
-        await refresh()
+        let currentIsPro = ProEntitlementStore.shared.isPro
+        if !didLoad || (loadedTierIsPro != nil && loadedTierIsPro != currentIsPro) {
+            await refresh(force: loadedTierIsPro != nil && loadedTierIsPro != currentIsPro)
+        }
     }
 
     func reloadForSubscriptionChange() async {
         guard !isFixture else { return }
+        let targetIsPro = ProEntitlementStore.shared.isPro
+        activeRefreshTask?.cancel()
+        activeRefreshTask = nil
+        loadGeneration = UUID()
+        isLoading = false
         didLoad = false
-        await refresh()
+        // 订阅状态变更时立即切到目标档位的本地缓存，同时强制发起最新拉取，避免被进行中的免费版请求阻断或覆盖。
+        if feedLoader != nil,
+           let data = defaults.data(forKey: Self.makeFeedCacheKey(market: market, isPro: targetIsPro)),
+           let cached = try? JSONDecoder().decode(DiscoveryFeed.self, from: data).filtered(),
+           !cached.recommendations.isEmpty {
+            tracks = cached.recommendations
+            shelves = cached.shelves
+        }
+        await refresh(force: true)
     }
 
-    func refresh() async {
-        guard !isLoading, !isFixture else { return }
-        isLoading = true
-        defer { isLoading = false }
-        do {
-            if let feedLoader {
-                let feed = await feedLoader(market).filtered()
-                try Task.checkCancellation()
-                didLoad = true
-                isUnavailable = feed.recommendations.isEmpty
-                guard !feed.recommendations.isEmpty else { return }
-                tracks = feed.recommendations
-                shelves = feed.shelves
-                if let data = try? JSONEncoder().encode(feed) {
-                    defaults.set(data, forKey: feedCacheKey)
-                }
-                return
-            }
-            let results = Self.playableTracks(try await loader(market))
-            try Task.checkCancellation()
-            didLoad = true
-            isUnavailable = results.isEmpty
-            // 失败或空响应不清掉上一批可用推荐。
-            guard !results.isEmpty else { return }
-            tracks = results
-            if let data = try? JSONEncoder().encode(results) { defaults.set(data, forKey: cacheKey) }
-        } catch is CancellationError {
-            return
-        } catch {
-            guard !Task.isCancelled else { return }
-            didLoad = true
-            isUnavailable = true
+    func refresh(force: Bool = false) async {
+        guard !isFixture else { return }
+        if isLoading {
+            guard force else { return }
+            activeRefreshTask?.cancel()
+            activeRefreshTask = nil
         }
+        let generation = UUID()
+        loadGeneration = generation
+        let requestedIsPro = ProEntitlementStore.shared.isPro
+        isLoading = true
+
+        let task = Task { @MainActor [weak self] in
+            guard let self else { return }
+            defer {
+                if self.loadGeneration == generation {
+                    self.isLoading = false
+                    self.activeRefreshTask = nil
+                }
+            }
+            do {
+                if let feedLoader = self.feedLoader {
+                    let feed = await feedLoader(self.market).filtered()
+                    try Task.checkCancellation()
+                    guard self.loadGeneration == generation else { return }
+                    self.didLoad = true
+                    self.loadedTierIsPro = requestedIsPro
+                    self.isUnavailable = feed.recommendations.isEmpty
+                    guard !feed.recommendations.isEmpty else { return }
+                    self.tracks = feed.recommendations
+                    self.shelves = feed.shelves
+                    if let data = try? JSONEncoder().encode(feed) {
+                        self.defaults.set(data, forKey: Self.makeFeedCacheKey(market: self.market, isPro: requestedIsPro))
+                    }
+                    return
+                }
+                let results = Self.playableTracks(try await self.loader(self.market))
+                try Task.checkCancellation()
+                guard self.loadGeneration == generation else { return }
+                self.didLoad = true
+                self.loadedTierIsPro = requestedIsPro
+                self.isUnavailable = results.isEmpty
+                // 失败或空响应不清掉上一批可用推荐。
+                guard !results.isEmpty else { return }
+                self.tracks = results
+                if let data = try? JSONEncoder().encode(results) {
+                    self.defaults.set(data, forKey: Self.makeRecsCacheKey(market: self.market, isPro: requestedIsPro))
+                }
+            } catch is CancellationError {
+                return
+            } catch {
+                guard !Task.isCancelled, self.loadGeneration == generation else { return }
+                self.didLoad = true
+                self.isUnavailable = true
+            }
+        }
+        activeRefreshTask = task
+        await task.value
     }
 }

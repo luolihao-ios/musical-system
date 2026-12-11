@@ -696,7 +696,7 @@ actor OnlineCatalog: CatalogDownloading {
                 .init(id: "genre-rnb", title: "都市 R&B", tracks: rnbList),
                 .init(id: "genre-guofeng", title: "国风精选", tracks: guofengList),
                 .init(id: "genre-jazz", title: "爵士微醺", tracks: jazzList),
-                .init(id: "genre-electro", title: "Audius 精选", tracks: electroList)
+                .init(id: "genre-electro", title: "电音精选", tracks: electroList)
             ]
             let radios: [DiscoveryGroup] = [
                 .init(id: "radio-live-cn", title: "华语实时电台", tracks: (radioChineseOpt ?? []).isEmpty ? hotChartList : (radioChineseOpt ?? [])),
@@ -710,8 +710,8 @@ actor OnlineCatalog: CatalogDownloading {
                     .init(id: "scenes", title: "场景歌单", groups: scenes),
                     .init(id: "genres", title: "曲风分类", groups: genres),
                     .init(id: "radio", title: "实时电台", groups: radios),
-                    .init(id: "recent", title: "Audius 与新声", groups: [
-                        .init(id: "audius-trending", title: "Audius 免费全曲", tracks: strictlyFullLength(audiusTracks)),
+                    .init(id: "recent", title: "新声精选", groups: [
+                        .init(id: "audius-trending", title: "精选全曲", tracks: strictlyFullLength(audiusTracks)),
                         .init(id: "newest", title: "新声发现", tracks: newChartList),
                         .init(id: "pure-music", title: "轻音乐精选", tracks: pianoList)
                     ]),
@@ -746,7 +746,7 @@ actor OnlineCatalog: CatalogDownloading {
         let genres: [DiscoveryGroup] = [
             .init(id: "electronic", title: "电子节拍", tracks: electro.flatMap(\.tracks)),
             .init(id: "jazz", title: "爵士微醺", tracks: swing.flatMap(\.tracks)),
-            .init(id: "audius", title: "Audius", tracks: audius)
+            .init(id: "audius", title: "独立精选", tracks: audius)
         ]
         let radios: [DiscoveryGroup] = [
             .init(id: "radio-live-pop", title: "全球流行电台", tracks: (radioPopResult ?? []).isEmpty ? audius : (radioPopResult ?? [])),
@@ -761,11 +761,11 @@ actor OnlineCatalog: CatalogDownloading {
         let rankedGlobal = RecommendationEngine.rankAndDiversify(globalCandidates, taste: effectiveTaste, limit: 12)
         let finalGlobal = rankedGlobal.isEmpty ? (Array(audius.prefix(6)) + Array(scenes.flatMap(\.tracks).prefix(8)) + chart + newest) : rankedGlobal
         return DiscoveryFeed(recommendations: finalGlobal, shelves: [
-            .init(id: "chart", title: "热门榜单", groups: [.init(id: "audius-top", title: "Audius 热榜全曲", tracks: audius), .init(id: "popular", title: "档案馆热门", tracks: chart), .init(id: "newest-chart", title: "最近收录", tracks: newest)]),
+            .init(id: "chart", title: "热门榜单", groups: [.init(id: "audius-top", title: "热榜全曲", tracks: audius), .init(id: "popular", title: "热门精选", tracks: chart), .init(id: "newest-chart", title: "最近收录", tracks: newest)]),
             .init(id: "scenes", title: "场景歌单", groups: scenes),
             .init(id: "genres", title: "曲风分类", groups: genres),
             .init(id: "radio", title: "实时电台", groups: radios),
-            .init(id: "recent", title: "Audius 与新声", groups: [.init(id: "audius-picks", title: "Audius 免费全曲", tracks: audius), .init(id: "newest", title: "最近收录", tracks: newest)]),
+            .init(id: "recent", title: "新声精选", groups: [.init(id: "audius-picks", title: "精选全曲", tracks: audius), .init(id: "newest", title: "最近收录", tracks: newest)]),
             .init(id: "albums", title: "热门专辑", groups: top)
         ]).filtered()
     }

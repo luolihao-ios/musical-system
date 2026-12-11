@@ -5,7 +5,6 @@ struct MusicSourcesView: View {
     @Bindable var library: LibraryModel
     @Bindable var sourceStore: MusicSourceStore = .shared
     @Bindable var proStore: ProEntitlementStore = .shared
-    @State private var lanDiscovery = LANDiscoveryService()
     @State private var configTarget: MusicSourceSelection?
     @State private var browseKind: MusicSourceKind?
     @State private var showPaywall = false
@@ -25,17 +24,19 @@ struct MusicSourcesView: View {
         MusicSourceKind.allCases.filter { $0.isVisibleInUI && $0.section == .cloudDrives }
     }
 
+    private var streamingSources: [MusicSourceKind] {
+        MusicSourceKind.allCases.filter { $0.isVisibleInUI && $0.section == .streaming }
+    }
+
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 22) {
-                lanDiscoverySection
-                Divider()
-                sourceGridSection(title: String(localized: "音乐源"), kinds: serverSources)
-                sourceGridSection(title: String(localized: "云盘音乐"), kinds: cloudSources)
+                sourceGridSection(title: String(localized: "NAS 与音乐服务器"), kinds: serverSources)
+                sourceGridSection(title: String(localized: "网盘与 WebDAV"), kinds: cloudSources)
+                sourceGridSection(title: String(localized: "官方流媒体曲库"), kinds: streamingSources)
                 if !proStore.isPro {
                     proHintCard
                 }
-                supportFooter
             }
             .frame(maxWidth: 900)
             .padding(.horizontal, 20)
@@ -54,66 +55,6 @@ struct MusicSourcesView: View {
         }
         .navigationDestination(item: $browseKind) { kind in
             SourceBrowserView(kind: kind, library: library, store: sourceStore)
-        }
-        .onDisappear {
-            lanDiscovery.stop()
-        }
-    }
-
-    private var lanDiscoverySection: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack {
-                Text("局域网发现")
-                    .font(.headline)
-                    .foregroundStyle(.primary)
-                Spacer()
-                Button {
-                    lanDiscovery.scan()
-                } label: {
-                    Group {
-                        if lanDiscovery.isScanning {
-                            ProgressView().controlSize(.small)
-                        } else {
-                            Image(systemName: "arrow.clockwise")
-                                .font(.body.weight(.semibold))
-                                .foregroundStyle(sourceGreen)
-                        }
-                    }
-                    .frame(width: 32, height: 32)
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel("刷新局域网设备")
-                .accessibilityIdentifier("sources.lan.refresh")
-            }
-
-            if !lanDiscovery.devices.isEmpty {
-                ScrollView(.horizontal) {
-                    HStack(spacing: 10) {
-                        ForEach(lanDiscovery.devices) { device in
-                            Button {
-                                guard proStore.isPro else {
-                                    showPaywall = true
-                                    return
-                                }
-                                configTarget = MusicSourceSelection(kind: device.suggestedKind, prefilledURL: device.suggestedURL)
-                            } label: {
-                                Label(device.name, systemImage: device.suggestedKind.systemImage)
-                                    .font(.caption.weight(.semibold))
-                                    .foregroundStyle(.primary)
-                                    .padding(.horizontal, 12)
-                                    .padding(.vertical, 8)
-                                    .background(.regularMaterial, in: Capsule())
-                            }
-                            .buttonStyle(.plain)
-                        }
-                    }
-                }
-                .scrollIndicators(.hidden)
-            } else if let statusNote = lanDiscovery.statusNote {
-                Text(statusNote)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            }
         }
     }
 
@@ -193,7 +134,7 @@ struct MusicSourcesView: View {
                     Text("订阅 Pro 解锁网盘与 NAS 云曲库")
                         .font(.subheadline.weight(.semibold))
                         .foregroundStyle(.primary)
-                    Text("$9.9/月 · 直连 WebDAV、Navidrome、飞牛与 Apple Music")
+                    Text("$9.9/月 · 直连多款 NAS、网盘 WebDAV 与 Apple Music")
                         .font(.caption2)
                         .foregroundStyle(.secondary)
                 }
@@ -206,20 +147,6 @@ struct MusicSourcesView: View {
             .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
         }
         .buttonStyle(.plain)
-    }
-
-    private var supportFooter: some View {
-        HStack {
-            Spacer()
-            if let url = URL(string: "https://luolihao-ios.github.io/musical-system/support/") {
-                Link("申请支持更多平台音乐源！", destination: url)
-                    .font(.footnote)
-                    .underline()
-                    .foregroundStyle(.secondary)
-            }
-            Spacer()
-        }
-        .padding(.top, 8)
     }
 }
 

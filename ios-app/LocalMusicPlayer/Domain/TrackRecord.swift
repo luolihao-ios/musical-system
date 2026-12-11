@@ -78,6 +78,11 @@ struct TrackSnapshot: Identifiable, Equatable, Codable, Sendable {
         sourceKind == .onlinePreview && (album.hasPrefix("iTunes") || album.contains("试听"))
     }
 
+    /// 仅本地或系统曲库曲目展示专辑名；在线曲目的 album 字段仅作内部试听标记，不在界面展示接口名。
+    var displayAlbum: String {
+        sourceKind == .onlinePreview ? "" : album
+    }
+
     init(
         id: String,
         title: String,

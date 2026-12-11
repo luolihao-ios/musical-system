@@ -139,4 +139,25 @@ final class MusicSourcesTests: XCTestCase {
         XCTAssertTrue(MusicSourceKind.appleMusic.isVisibleInUI)
         XCTAssertTrue(MusicSourceKind.webdav.isVisibleInUI)
     }
+
+    func testCategorizedNASAndIndividualWebDAVCloudSources() {
+        let visibleServers = MusicSourceKind.allCases.filter { $0.isVisibleInUI && $0.section == .musicServers }
+        let visibleClouds = MusicSourceKind.allCases.filter { $0.isVisibleInUI && $0.section == .cloudDrives }
+        let visibleStreaming = MusicSourceKind.allCases.filter { $0.isVisibleInUI && $0.section == .streaming }
+
+        XCTAssertTrue(visibleServers.contains(.synology))
+        XCTAssertTrue(visibleServers.contains(.zspace))
+        XCTAssertTrue(visibleServers.contains(.ugreen))
+        XCTAssertTrue(visibleServers.contains(.qnap))
+        XCTAssertTrue(visibleClouds.contains(.alist))
+        XCTAssertTrue(visibleClouds.contains(.jianguoyun))
+        XCTAssertTrue(visibleClouds.contains(.pan123))
+        XCTAssertTrue(visibleClouds.contains(.pikpak))
+        XCTAssertTrue(visibleClouds.contains(.nextcloud))
+        XCTAssertTrue(visibleClouds.contains(.webdav))
+        XCTAssertEqual(visibleStreaming, [.appleMusic])
+        XCTAssertEqual(MusicSourceKind.jianguoyun.defaultServerURL, "https://dav.jianguoyun.com/dav/")
+        XCTAssertEqual(MusicSourceKind.jianguoyun.defaultProtocol, .webdav)
+        XCTAssertEqual(MusicSourceKind.airsonic.defaultProtocol, .subsonic)
+    }
 }

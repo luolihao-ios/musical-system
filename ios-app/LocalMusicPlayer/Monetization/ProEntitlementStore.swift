@@ -29,8 +29,8 @@ enum ProFeature: String, CaseIterable, Identifiable, Sendable {
 
     var subtitle: String {
         switch self {
-        case .fullCatalog: String(localized: "只接入全曲可完整播放歌曲，集成 Audius 免费全曲与 Radio Browser 全球实时电台")
-        case .cloudSources: String(localized: "直连 WebDAV / AList、Navidrome、Subsonic、Emby、飞牛、Jellyfin、Google Drive 与 MusicKit")
+        case .fullCatalog: String(localized: "解锁完整全曲播放与全球实时电台")
+        case .cloudSources: String(localized: "直连个人 NAS、多款主流网盘 WebDAV 与 Apple Music 曲库")
         case .equalizer: String(localized: "内置流行/摇滚/人声等 7 套预设，支持 0.5x–2.0x 变速不变调")
         case .premiumSkins: String(localized: "解锁拟物磁带机播放器皮肤与 5 套精选主题强调色")
         case .lyricsPro: String(localized: "双语译文同屏、四档歌词字号切换与高清海报卡片分享")
@@ -60,6 +60,14 @@ final class ProEntitlementStore {
     static let enablesTestFlightPreviewToggle = true
     nonisolated static let proCacheKey = "monetization.pro.subscription.active"
     nonisolated static let previewProKey = "monetization.pro.testflight.preview"
+    nonisolated static let previewOverrideKey = "monetization.pro.testflight.override"
+
+    /// TestFlight 沙盒预览覆盖模式：0 跟随真实订阅，1 强制 Pro，-1 强制免费版
+    private enum TestFlightPreviewOverride: Int {
+        case none = 0
+        case forcePro = 1
+        case forceFree = -1
+    }
 
     nonisolated static var isSandboxEnvironment: Bool {
         Bundle.main.appStoreReceiptURL?.lastPathComponent == "sandboxReceipt"
@@ -84,6 +92,8 @@ final class ProEntitlementStore {
     private let defaults: UserDefaults
     private let hasFixedOverride: Bool
     private var hasStoreKitEntitlement = false
+    private var previewOverride: TestFlightPreviewOverride = .none
+    private var lastConfirmedPurchaseDate: Date?
     private var isStarted = false
     private var productLoadTask: Task<Product?, Never>?
     @ObservationIgnored private var updatesTask: Task<Void, Never>?
@@ -93,13 +103,25 @@ final class ProEntitlementStore {
         if let isProOverride {
             self.hasFixedOverride = true
             self.isPreviewProEnabled = false
+            self.previewOverride = .none
             self.isPro = isProOverride
         } else {
             self.hasFixedOverride = false
-            let preview = defaults.bool(forKey: Self.previewProKey)
-            self.isPreviewProEnabled = preview
+            let savedOverride = TestFlightPreviewOverride(rawValue: defaults.integer(forKey: Self.previewOverrideKey)) ?? .none
+            let legacyPreview = defaults.bool(forKey: Self.previewProKey)
+            let effectiveOverride: TestFlightPreviewOverride = (savedOverride != .none) ? savedOverride : (legacyPreview ? .forcePro : .none)
+            self.previewOverride = effectiveOverride
+            self.isPreviewProEnabled = (effectiveOverride == .forcePro)
             let cached = defaults.bool(forKey: Self.proCacheKey)
-            self.isPro = cached || (Self.enablesTestFlightPreviewToggle && Self.isSandboxEnvironment && preview)
+            if Self.enablesTestFlightPreviewToggle && Self.isSandboxEnvironment {
+                switch effectiveOverride {
+                case .forcePro: self.isPro = true
+                case .forceFree: self.isPro = false
+                case .none: self.isPro = cached
+                }
+            } else {
+                self.isPro = cached
+            }
         }
     }
 
@@ -115,8 +137,9 @@ final class ProEntitlementStore {
                 guard let self else { break }
                 if case .verified(let transaction) = verification,
                    transaction.productID == Self.monthlySubscriptionProductID {
-                    self.applyEntitlement(Self.isTransactionActive(transaction))
                     await transaction.finish()
+                    // 不直接用单条历史/过期交易覆盖会员态，统一重算当前全部有效权益，避免沙盒续期瞬间把会员刷回免费版。
+                    await self.refreshEntitlements()
                 }
             }
         }
@@ -150,11 +173,25 @@ final class ProEntitlementStore {
         }
     }
 
+    private func resolvedEntitlement() -> Bool {
+        if isTestFlightPreviewAvailable {
+            switch previewOverride {
+            case .forcePro: return true
+            case .forceFree: return false
+            case .none: return hasStoreKitEntitlement
+            }
+        }
+        return hasStoreKitEntitlement
+    }
+
     func setTestFlightPreviewPro(_ enabled: Bool) {
         guard isTestFlightPreviewAvailable else { return }
+        let override: TestFlightPreviewOverride = enabled ? .forcePro : .forceFree
+        previewOverride = override
         isPreviewProEnabled = enabled
         defaults.set(enabled, forKey: Self.previewProKey)
-        applyEntitlement(hasStoreKitEntitlement || enabled)
+        defaults.set(override.rawValue, forKey: Self.previewOverrideKey)
+        applyEntitlement(resolvedEntitlement())
     }
 
     func loadProduct() async {
@@ -194,8 +231,13 @@ final class ProEntitlementStore {
                 break
             }
         }
+        if !unlocked,
+           let confirmed = lastConfirmedPurchaseDate,
+           Date().timeIntervalSince(confirmed) < 15 {
+            unlocked = true
+        }
         hasStoreKitEntitlement = unlocked
-        applyEntitlement(unlocked || (isTestFlightPreviewAvailable && isPreviewProEnabled))
+        applyEntitlement(resolvedEntitlement())
     }
 
     @discardableResult
@@ -231,8 +273,16 @@ final class ProEntitlementStore {
             case .success(let verification):
                 switch verification {
                 case .verified(let transaction):
-                    hasStoreKitEntitlement = Self.isTransactionActive(transaction)
-                    applyEntitlement(hasStoreKitEntitlement || (isTestFlightPreviewAvailable && isPreviewProEnabled))
+                    let active = Self.isTransactionActive(transaction)
+                    hasStoreKitEntitlement = active
+                    if active {
+                        lastConfirmedPurchaseDate = Date()
+                        if previewOverride == .forceFree {
+                            previewOverride = .none
+                            defaults.set(TestFlightPreviewOverride.none.rawValue, forKey: Self.previewOverrideKey)
+                        }
+                    }
+                    applyEntitlement(resolvedEntitlement())
                     await transaction.finish()
                     statusMessage = String(localized: "已开通爱乐之城 Pro 月度会员")
                     return true
@@ -277,6 +327,10 @@ final class ProEntitlementStore {
         defer { isPurchasing = false }
         do {
             try await AppStore.sync()
+            if previewOverride == .forceFree {
+                previewOverride = .none
+                defaults.set(TestFlightPreviewOverride.none.rawValue, forKey: Self.previewOverrideKey)
+            }
             await refreshEntitlements()
             statusMessage = isPro
                 ? String(localized: "已恢复爱乐之城 Pro 月度会员权限")

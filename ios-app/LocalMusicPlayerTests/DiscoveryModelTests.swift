@@ -77,4 +77,29 @@ final class DiscoveryModelTests: XCTestCase {
         return CatalogTrack(id: id, title: "Online track", artist: "Artist",
                             audioURL: address, license: .unknown, previewURL: address)
     }
+
+    func testOnlineSnapshotHidesProviderAlbumInUIWhilePreservingLocalAlbum() {
+        let online = TrackSnapshot(
+            id: "online-preview-1",
+            title: "Song",
+            artist: "Singer",
+            album: "iTunes · US",
+            duration: 30,
+            sourceKind: .onlinePreview,
+            sourceReference: "https://example.org/a.m4a"
+        )
+        XCTAssertTrue(online.isShortPreview)
+        XCTAssertEqual(online.displayAlbum, "")
+
+        let local = TrackSnapshot(
+            id: "local-1",
+            title: "Local Song",
+            artist: "Singer",
+            album: "Real Album",
+            duration: 180,
+            sourceKind: .localFile,
+            sourceReference: "/tmp/a.mp3"
+        )
+        XCTAssertEqual(local.displayAlbum, "Real Album")
+    }
 }

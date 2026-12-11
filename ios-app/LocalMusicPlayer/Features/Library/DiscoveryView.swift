@@ -96,9 +96,6 @@ struct DiscoveryView: View {
                 }
             }
         }
-        .onReceive(NotificationCenter.default.publisher(for: .proEntitlementChanged)) { _ in
-            Task { await recommendations.reloadForSubscriptionChange() }
-        }
         .refreshable { await recommendations.refresh() }
         .sheet(isPresented: $showPaywall) {
             ProPaywallView(highlightedFeature: .fullCatalog, store: proStore)
@@ -163,7 +160,7 @@ struct DiscoveryView: View {
                     Text("升级爱乐之城 Pro · $9.9/月")
                         .font(.subheadline.weight(.bold))
                         .foregroundStyle(.primary)
-                    Text("解锁完整无损曲库、Audius、全球实时电台与网盘 NAS 音乐源")
+                    Text("解锁完整无损曲库、全球实时电台与网盘 NAS 音乐源")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                         .lineLimit(2)
@@ -325,7 +322,7 @@ struct DiscoveryView: View {
                         Text(track.title)
                             .font(.title3.bold())
                             .lineLimit(1)
-                        Text([track.artist, track.provider].filter { !$0.isEmpty }.joined(separator: " · "))
+                        Text(track.artist)
                             .font(.caption)
                             .opacity(0.88)
                             .lineLimit(1)
@@ -438,7 +435,7 @@ struct DiscoveryView: View {
                         .foregroundStyle(isCurrent ? PlayerTheme.accent : Color.primary)
                         .lineLimit(1)
                     HStack(spacing: 4) {
-                        Text([track.artist, track.provider].filter { !$0.isEmpty }.joined(separator: " · "))
+                        Text(track.artist)
                             .font(.caption)
                             .foregroundStyle(.secondary)
                             .lineLimit(1)
@@ -786,7 +783,7 @@ private struct CategoryTracksView: View {
                                 Text(track.title)
                                     .foregroundStyle(library.currentTrackID == track.previewID ? PlayerTheme.accent : .primary)
                                     .lineLimit(1)
-                                Text([track.artist, track.provider].filter { !$0.isEmpty }.joined(separator: " · "))
+                                Text(track.artist)
                                     .font(.caption)
                                     .foregroundStyle(.secondary)
                                     .lineLimit(1)

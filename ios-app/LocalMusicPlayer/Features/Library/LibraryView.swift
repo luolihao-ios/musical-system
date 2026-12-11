@@ -195,10 +195,10 @@ struct LibraryView: View {
                     .font(.title2)
                     .foregroundStyle(PlayerTheme.accent)
                 VStack(alignment: .leading, spacing: 3) {
-                    Text("使用这个软件导入")
+                    Text("使用 iYue file transfer 导入")
                         .font(.subheadline.weight(.semibold))
                         .foregroundStyle(PlayerTheme.accent)
-                    Text("电脑与手机无线传歌 · 前往 App Store 获取爱乐互传")
+                    Text("电脑与手机无线传歌 · 前往 App Store 获取 iYue file transfer")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                         .multilineTextAlignment(.leading)
@@ -231,7 +231,7 @@ struct LibraryView: View {
                 Text("从电脑快速无线传歌？")
                     .font(.caption)
                     .foregroundStyle(.secondary)
-                Text("使用这个软件导入")
+                Text("使用 iYue file transfer 导入")
                     .font(.caption.weight(.semibold))
                     .foregroundStyle(PlayerTheme.accent)
                     .underline()
@@ -498,7 +498,7 @@ struct TrackRow: View {
                             )
                             .lineLimit(1)
                         Text(
-                            [track.artist, track.album]
+                            [track.artist, track.displayAlbum]
                                 .filter { !$0.isEmpty }
                                 .joined(separator: " · ")
                         )
