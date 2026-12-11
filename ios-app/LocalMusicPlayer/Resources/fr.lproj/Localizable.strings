@@ -515,3 +515,7 @@
 "真实沙盒状态：已取消续费，将于 %@ 到期自动变回免费版" = "Statut Sandbox : Annulé, expire vers la version gratuite à %@";
 "真实沙盒状态：生效中（预计 %@ 续期，取消续费后将到期）" = "Statut Sandbox : Actif (renouvellement vers %@ sauf annulation)";
 "真实沙盒状态：有效订阅生效中" = "Statut Sandbox : Abonnement actif";
+"月度订阅 · %@/月" = "Mensuel · %@/mois";
+"立即订阅 Pro（$9.99/月）" = "S'abonner à Pro ($9.99/mois)";
+"升级爱乐之城 Pro · $9.99/月" = "Passer à AiYue Pro · $9.99/mois";
+"$9.99/月 · 直连多款 NAS、网盘 WebDAV 与 Apple Music" = "$9.99/mois · NAS, Cloud WebDAV et Apple Music";

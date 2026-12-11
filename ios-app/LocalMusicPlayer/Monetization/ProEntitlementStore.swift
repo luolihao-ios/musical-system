@@ -56,8 +56,8 @@ final class ProEntitlementStore {
     static let shared = ProEntitlementStore()
     static let monthlySubscriptionProductID = "com.luolihao.musicalsystem.pro.monthly"
     static let freeCustomPlaylistLimit = 3
-    /// Flip to `false` before formal App Store Review submission.
-    static let enablesTestFlightPreviewToggle = true
+    /// Disabled for formal App Store Review submission.
+    static let enablesTestFlightPreviewToggle = false
     nonisolated static let proCacheKey = "monetization.pro.subscription.active"
     nonisolated static let proExpirationKey = "monetization.pro.subscription.expiration"
     nonisolated static let previewProKey = "monetization.pro.testflight.preview"

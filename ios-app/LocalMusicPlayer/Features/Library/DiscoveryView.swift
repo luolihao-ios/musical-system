@@ -157,7 +157,7 @@ struct DiscoveryView: View {
                     .frame(width: 40, height: 40)
                     .background(PlayerTheme.accent, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("升级爱乐之城 Pro · $9.9/月")
+                    Text("升级爱乐之城 Pro · $9.99/月")
                         .font(.subheadline.weight(.bold))
                         .foregroundStyle(.primary)
                     Text("解锁完整无损曲库、全球实时电台与网盘 NAS 音乐源")

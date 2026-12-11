@@ -134,7 +134,7 @@ struct MusicSourcesView: View {
                     Text("订阅 Pro 解锁网盘与 NAS 云曲库")
                         .font(.subheadline.weight(.semibold))
                         .foregroundStyle(.primary)
-                    Text("$9.9/月 · 直连多款 NAS、网盘 WebDAV 与 Apple Music")
+                    Text("$9.99/月 · 直连多款 NAS、网盘 WebDAV 与 Apple Music")
                         .font(.caption2)
                         .foregroundStyle(.secondary)
                 }

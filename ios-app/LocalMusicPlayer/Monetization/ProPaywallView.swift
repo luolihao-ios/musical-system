@@ -42,7 +42,13 @@ struct ProPaywallView: View {
     private var heroHeader: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 8) {
-                Label("月度订阅 · $9.9/月", systemImage: "crown.fill")
+                Label(
+                    String(
+                        format: NSLocalizedString("月度订阅 · %@/月", comment: ""),
+                        store.product?.displayPrice ?? "$9.99"
+                    ),
+                    systemImage: "crown.fill"
+                )
                     .font(.caption.weight(.bold))
                     .foregroundStyle(.white)
                     .padding(.horizontal, 10)
@@ -219,14 +225,14 @@ struct ProPaywallView: View {
         if let price = store.product?.displayPrice {
             return String(format: NSLocalizedString("立即订阅 Pro（%@/月）", comment: ""), price)
         }
-        return String(localized: "立即订阅 Pro（$9.9/月）")
+        return String(localized: "立即订阅 Pro（$9.99/月）")
     }
 
     private var subscriptionDisclosure: some View {
         Text(
             String(
                 format: NSLocalizedString("订阅方案：爱乐之城 Pro 月度会员（1 个月自动续费，%@/月）。确认购买后将向 Apple ID 账户扣款；当前周期结束前 24 小时内自动续订，可随时在系统设置「Apple ID 订阅」中取消。", comment: ""),
-                store.product?.displayPrice ?? "$9.9"
+                store.product?.displayPrice ?? "$9.99"
             )
         )
             .font(.caption2)

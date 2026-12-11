@@ -111,7 +111,7 @@ struct AppShellView: View {
                     .frame(width: 44, height: 44)
                     .background(PlayerTheme.accent, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
                 VStack(alignment: .leading, spacing: 3) {
-                    Text(isPro ? String(localized: "爱乐之城 Pro · 月度会员已生效") : String(localized: "升级爱乐之城 Pro · $9.9/月"))
+                    Text(isPro ? String(localized: "爱乐之城 Pro · 月度会员已生效") : String(localized: "升级爱乐之城 Pro · $9.99/月"))
                         .font(.headline)
                         .foregroundStyle(.primary)
                     Text(isPro ? String(localized: "全曲无损曲库、网盘 NAS 源及全部高级功能已解锁") : String(localized: "畅听完整无损曲库、全球实时电台、网盘 NAS 源与均衡器"))
@@ -247,7 +247,7 @@ struct AppShellView: View {
                         ? String(localized: "月度会员已生效")
                         : String(localized: "免费版")
                 )
-                Button(ProEntitlementStore.shared.isPro ? String(localized: "查看 Pro 权益") : String(localized: "升级爱乐之城 Pro · $9.9/月")) {
+                Button(ProEntitlementStore.shared.isPro ? String(localized: "查看 Pro 权益") : String(localized: "升级爱乐之城 Pro · $9.99/月")) {
                     showPaywall = true
                 }
                 Button("恢复购买") {
