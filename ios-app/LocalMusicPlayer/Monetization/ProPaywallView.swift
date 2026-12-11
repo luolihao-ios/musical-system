@@ -162,6 +162,13 @@ struct ProPaywallView: View {
                             .multilineTextAlignment(.center)
                     }
 
+                    if let diag = store.sandboxDiagnosticLine, !diag.isEmpty {
+                        Text(diag)
+                            .font(.caption2.monospaced())
+                            .foregroundStyle(.tertiary)
+                            .multilineTextAlignment(.center)
+                    }
+
                     Button {
                         let target = !store.isPro
                         store.setTestFlightPreviewPro(target)

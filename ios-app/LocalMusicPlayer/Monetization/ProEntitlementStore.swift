@@ -59,6 +59,7 @@ final class ProEntitlementStore {
     /// Flip to `false` before formal App Store Review submission.
     static let enablesTestFlightPreviewToggle = true
     nonisolated static let proCacheKey = "monetization.pro.subscription.active"
+    nonisolated static let proExpirationKey = "monetization.pro.subscription.expiration"
     nonisolated static let previewProKey = "monetization.pro.testflight.preview"
     nonisolated static let previewOverrideKey = "monetization.pro.testflight.override"
 
@@ -83,6 +84,7 @@ final class ProEntitlementStore {
     private(set) var hasRealSubscription = false
     private(set) var subscriptionExpirationDate: Date?
     private(set) var willAutoRenew: Bool?
+    private(set) var sandboxDiagnosticLine: String?
     private(set) var product: Product?
     private(set) var isLoadingProduct = false
     private(set) var isPurchasing = false
@@ -99,6 +101,7 @@ final class ProEntitlementStore {
     private var previewOverride: TestFlightPreviewOverride = .none
     private var lastConfirmedPurchaseDate: Date?
     private var isStarted = false
+    private var isRefreshingEntitlements = false
     private var productLoadTask: Task<Product?, Never>?
     @ObservationIgnored private var updatesTask: Task<Void, Never>?
     @ObservationIgnored private var expirationTask: Task<Void, Never>?
@@ -120,14 +123,25 @@ final class ProEntitlementStore {
             self.isPreviewProEnabled = (effectiveOverride == .forcePro)
             self.hasActivePreviewOverride = (effectiveOverride != .none)
             let cached = defaults.bool(forKey: Self.proCacheKey)
+            let cachedExpTimestamp = defaults.double(forKey: Self.proExpirationKey)
+            if cachedExpTimestamp > 0 {
+                let expDate = Date(timeIntervalSince1970: cachedExpTimestamp)
+                if expDate > Date() {
+                    self.subscriptionExpirationDate = expDate
+                    self.hasStoreKitEntitlement = true
+                    self.hasRealSubscription = true
+                }
+            } else if cached {
+                self.hasStoreKitEntitlement = true
+            }
             if Self.enablesTestFlightPreviewToggle && Self.isSandboxEnvironment {
                 switch effectiveOverride {
                 case .forcePro: self.isPro = true
                 case .forceFree: self.isPro = false
-                case .none: self.isPro = cached
+                case .none: self.isPro = cached || (self.subscriptionExpirationDate.map { $0 > Date() } ?? false)
                 }
             } else {
-                self.isPro = cached
+                self.isPro = cached || (self.subscriptionExpirationDate.map { $0 > Date() } ?? false)
             }
         }
     }
@@ -257,40 +271,172 @@ final class ProEntitlementStore {
         isLoadingProduct = false
     }
 
-    func refreshEntitlements() async {
-        guard !hasFixedOverride else { return }
+    private struct StoreKitProbeSnapshot {
         var unlocked = false
+        var sawDefinitiveInactive = false
         var latestExpiration: Date?
-        var latestAutoRenew: Bool?
+        var willAutoRenew: Bool?
+        var diagParts: [String] = []
+    }
+
+    private func probeStoreKitSubscriptionState() async -> StoreKitProbeSnapshot {
+        var snap = StoreKitProbeSnapshot()
+        let now = Date()
+
+        // 1) 检查本地 Transaction.currentEntitlements
+        var curVerifiedCount = 0
+        var curUnverifiedCount = 0
         for await result in Transaction.currentEntitlements {
-            if case .verified(let transaction) = result,
-               transaction.productID == Self.monthlySubscriptionProductID,
-               Self.isTransactionActive(transaction) {
-                unlocked = true
-                if let exp = transaction.expirationDate,
-                   latestExpiration == nil || exp > latestExpiration! {
-                    latestExpiration = exp
+            switch result {
+            case .verified(let transaction):
+                guard transaction.productID == Self.monthlySubscriptionProductID else { continue }
+                curVerifiedCount += 1
+                if Self.isTransactionActive(transaction, now: now) {
+                    snap.unlocked = true
+                    if let exp = transaction.expirationDate,
+                       snap.latestExpiration == nil || exp > snap.latestExpiration! {
+                        snap.latestExpiration = exp
+                    }
+                    if let subStatus = await transaction.subscriptionStatus,
+                       case .verified(let renewalInfo) = subStatus.renewalInfo {
+                        snap.willAutoRenew = renewalInfo.willAutoRenew
+                    }
+                } else {
+                    snap.sawDefinitiveInactive = true
                 }
-                if let subStatus = await transaction.subscriptionStatus,
-                   case .verified(let renewalInfo) = subStatus.renewalInfo {
-                    latestAutoRenew = renewalInfo.willAutoRenew
+            case .unverified(let transaction, _):
+                if transaction.productID == Self.monthlySubscriptionProductID {
+                    curUnverifiedCount += 1
                 }
             }
         }
-        if !unlocked,
+        snap.diagParts.append("cur=\(curVerifiedCount)\(curUnverifiedCount > 0 ? "(unv=\(curUnverifiedCount))" : "")")
+
+        // 2) 检查 Product.SubscriptionInfo.status（Apple 官方推荐的订阅实时状态接口，冷启动更可靠）
+        if product == nil {
+            await loadProduct()
+        }
+        if let subscription = product?.subscription {
+            do {
+                let statuses = try await subscription.status
+                var stateNames: [String] = []
+                for status in statuses {
+                    let stateName: String
+                    switch status.state {
+                    case .subscribed: stateName = "subscribed"
+                    case .inGracePeriod: stateName = "grace"
+                    case .inBillingRetryPeriod: stateName = "retry"
+                    case .expired: stateName = "expired"
+                    case .revoked: stateName = "revoked"
+                    default: stateName = "other"
+                    }
+                    stateNames.append(stateName)
+
+                    var renewalAuto: Bool?
+                    if case .verified(let renewalInfo) = status.renewalInfo {
+                        renewalAuto = renewalInfo.willAutoRenew
+                    }
+                    var txExpiration: Date?
+                    var txMatchesProduct = true
+                    if case .verified(let tx) = status.transaction {
+                        txMatchesProduct = (tx.productID == Self.monthlySubscriptionProductID)
+                        txExpiration = tx.expirationDate
+                    }
+                    guard txMatchesProduct else { continue }
+
+                    if status.state == .subscribed || status.state == .inGracePeriod {
+                        snap.unlocked = true
+                        if let exp = txExpiration,
+                           snap.latestExpiration == nil || exp > snap.latestExpiration! {
+                            snap.latestExpiration = exp
+                        }
+                        if let renewalAuto {
+                            snap.willAutoRenew = renewalAuto
+                        }
+                    } else if status.state == .expired || status.state == .revoked {
+                        snap.sawDefinitiveInactive = true
+                    }
+                }
+                snap.diagParts.append("sub=\(stateNames.isEmpty ? "empty" : stateNames.joined(separator: ","))")
+            } catch {
+                snap.diagParts.append("sub=err")
+            }
+        } else {
+            snap.diagParts.append("sub=noProd")
+        }
+
+        // 3) 兜底检查 Transaction.latest(for:)
+        if let latestResult = await Transaction.latest(for: Self.monthlySubscriptionProductID) {
+            switch latestResult {
+            case .verified(let latestTx):
+                if Self.isTransactionActive(latestTx, now: now) {
+                    snap.unlocked = true
+                    if let exp = latestTx.expirationDate,
+                       snap.latestExpiration == nil || exp > snap.latestExpiration! {
+                        snap.latestExpiration = exp
+                    }
+                    snap.diagParts.append("latest=active")
+                } else {
+                    snap.sawDefinitiveInactive = true
+                    snap.diagParts.append("latest=expired")
+                }
+            case .unverified:
+                snap.diagParts.append("latest=unv")
+            }
+        } else {
+            snap.diagParts.append("latest=nil")
+        }
+
+        return snap
+    }
+
+    func refreshEntitlements() async {
+        guard !hasFixedOverride, !isRefreshingEntitlements else { return }
+        isRefreshingEntitlements = true
+        defer { isRefreshingEntitlements = false }
+
+        var snap = await probeStoreKitSubscriptionState()
+        let cachedExpTimestamp = defaults.double(forKey: Self.proExpirationKey)
+        let cachedExp: Date? = cachedExpTimestamp > 0 ? Date(timeIntervalSince1970: cachedExpTimestamp) : nil
+
+        // 冷启动杀后台重进时，StoreKit 守护进程可能尚未同步完本地交易缓存（三路全空且未明确返回过期），
+        // 若本地记录的上次已验证订阅仍在有效期内，则短暂等待后复查一次，避免误判为未订阅。
+        if !snap.unlocked && !snap.sawDefinitiveInactive,
+           let cachedExp, cachedExp > Date() {
+            try? await Task.sleep(for: .milliseconds(1200))
+            if !Task.isCancelled {
+                snap = await probeStoreKitSubscriptionState()
+            }
+            if !snap.unlocked && !snap.sawDefinitiveInactive && cachedExp > Date() {
+                snap.unlocked = true
+                snap.latestExpiration = cachedExp
+                snap.diagParts.append("graceCache=active")
+            }
+        }
+
+        if !snap.unlocked,
            let confirmed = lastConfirmedPurchaseDate,
            Date().timeIntervalSince(confirmed) < 15 {
-            unlocked = true
+            snap.unlocked = true
         }
-        hasStoreKitEntitlement = unlocked
-        hasRealSubscription = unlocked
-        subscriptionExpirationDate = unlocked ? latestExpiration : nil
-        willAutoRenew = unlocked ? latestAutoRenew : nil
+
+        hasStoreKitEntitlement = snap.unlocked
+        hasRealSubscription = snap.unlocked
+        subscriptionExpirationDate = snap.unlocked ? snap.latestExpiration : nil
+        willAutoRenew = snap.unlocked ? snap.willAutoRenew : nil
+        sandboxDiagnosticLine = snap.diagParts.joined(separator: " ")
+
+        if snap.unlocked, let exp = snap.latestExpiration {
+            defaults.set(exp.timeIntervalSince1970, forKey: Self.proExpirationKey)
+        } else if !snap.unlocked {
+            defaults.removeObject(forKey: Self.proExpirationKey)
+        }
+
         // 检测到真实有效订阅时自动解除旧的「强制预览 Pro」锁，避免后续沙盒到期后被旧测试开关卡死在会员态。
-        if unlocked && previewOverride == .forcePro {
+        if snap.unlocked && previewOverride == .forcePro {
             clearPreviewOverride()
         }
-        scheduleExpirationCheck(for: unlocked ? latestExpiration : nil)
+        scheduleExpirationCheck(for: snap.unlocked ? snap.latestExpiration : nil)
         applyEntitlement(resolvedEntitlement())
     }
 
@@ -333,6 +479,9 @@ final class ProEntitlementStore {
                     if active {
                         lastConfirmedPurchaseDate = Date()
                         subscriptionExpirationDate = transaction.expirationDate
+                        if let exp = transaction.expirationDate {
+                            defaults.set(exp.timeIntervalSince1970, forKey: Self.proExpirationKey)
+                        }
                         // 真实订阅成功后清除所有 TestFlight 预览覆盖，确保完全跟随真实 StoreKit 到期与续费状态。
                         clearPreviewOverride()
                         scheduleExpirationCheck(for: transaction.expirationDate)
@@ -349,7 +498,9 @@ final class ProEntitlementStore {
                     return false
                 }
             case .userCancelled:
-                return false
+                // 当系统弹窗提示「你已订阅」且用户点「好」关闭时，StoreKit 也会返回 .userCancelled；此时立即复查权益。
+                await refreshEntitlements()
+                return isPro
             case .pending:
                 statusMessage = String(localized: "订阅正在等待系统确认，完成后将自动生效")
                 return false
